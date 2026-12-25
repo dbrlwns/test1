@@ -7,6 +7,8 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"syscall"
+	"time"
 
 	"charm.land/cvt"
 	"github.com/charmbracelet/x/ansi"
@@ -80,6 +82,9 @@ func (p *Pane) Update(output []byte) (finished []history.Command) {
 // Records는 이 칸의 명령이 기록되는지 알려 준다. zsh만 기록한다.
 func (p *Pane) Records() bool { return p.recorder != nil }
 
+// Running은 이 칸에서 명령이 실행 중인지 알려 준다. 기록하지 않는 명령(zsh가 아니거나 빈칸으로 시작한 명령)은 알 수 없다.
+func (p *Pane) Running() bool { return p.recorder != nil && p.recorder.running != nil }
+
 // Place는 칸을 창의 x열에 놓고 크기를 맞춘다.
 func (p *Pane) Place(x, width, height int) {
 	p.X = x
@@ -90,7 +95,14 @@ func (p *Pane) Place(x, width, height int) {
 	pty.Setsize(p.terminal, winsize(width, height))
 }
 
-// Close는 셸이 끝난 뒤에 남은 것들을 정리한다.
+// Hangup은 셸에 터미널이 닫혔다고 알린다. 셸은 실행 중인 명령과 함께 끝나고, 그러면 Read가 오류를 돌려준다.
+// bash는 막 켜지는 동안 이 신호를 놓칠 때가 있어서, 1초가 지나도 끝나지 않으면 강제로 끝낸다.
+func (p *Pane) Hangup() {
+	p.shell.Process.Signal(syscall.SIGHUP)
+	time.AfterFunc(time.Second, func() { p.shell.Process.Kill() })
+}
+
+// Close는 셸이 끝난 뒤에 남은 것들을 정리한다. 다른 고루틴이 이 칸을 더는 만지지 않을 때 부른다.
 func (p *Pane) Close() {
 	p.shell.Wait()
 	p.Screen.Close()
