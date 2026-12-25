@@ -2,10 +2,11 @@
 
 This file provides guidance to Claude Code (claude.ai/code) when working with code in this repository.
 
-Go로 다중 터미널을 네 단계에 걸쳐 만드는 학습용 프로젝트다. `level1`~`level4`는 각각 따로 실행되는 완성본이고, 뒤 단계는 앞 단계를 복사해 기능을 더한 것이다. 코드 주석과 문서에서 말하는 "N단계"가 `levelN`이다.
+Go를 배우며 다중 터미널을 네 단계에 걸쳐 만드는 학습용 프로젝트다. `level0`은 Go 문법 교재이고, 나머지와 코드를 공유하지 않는다. `level1`~`level4`는 각각 따로 실행되는 완성본이고, 뒤 단계는 앞 단계를 복사해 기능을 더한 것이다. 코드 주석과 문서에서 말하는 "N단계"가 `levelN`이다.
 
 | 폴더 | 더해진 것 |
 |---|---|
+| `level0` | Go 문법과 활용 25장. 장마다 폴더 하나에 설명과 실행 예제 |
 | `level1` | 셸 하나를 PTY에 띄우고 진짜 터미널과 잇기 |
 | `level2` | 화면을 둘로 나누고 칸 이동 |
 | `level3` | 명령과 출력을 SQLite에 저장하고 검색 (zsh만) |
@@ -13,20 +14,29 @@ Go로 다중 터미널을 네 단계에 걸쳐 만드는 학습용 프로젝트�
 
 ## 명령
 
-루트에는 `go.mod`가 없다. 네 폴더의 모듈 이름이 모두 `multiterm`이라 `go.work`로도 묶을 수 없으니, 항상 단계 폴더 안에서 실행한다.
+루트에는 `go.mod`가 없다. `level1`~`level4`의 모듈 이름이 모두 `multiterm`이라 `go.work`로도 묶을 수 없으니, 항상 단계 폴더 안에서 실행한다.
 
 ```bash
 cd level4 && go run .
 ```
 
 ```bash
-for d in level?; do (cd $d && echo "== $d" && gofmt -l . && go vet . && go build -o /dev/null .); done
+for d in level?; do (cd $d && echo "== $d" && gofmt -l . && go vet ./... && go build -o /dev/null ./...); done
 ```
 
-- 테스트 파일은 아직 없다.
-- `level3`과 `level4`는 `go-sqlite3` 때문에 cgo와 C 컴파일러가 필요하고, 첫 빌드가 느리다.
+테스트는 `level0`의 16, 23, 24, 25장에만 있고 `level1`~`level4`에는 아직 없다. 전체와 하나만 실행하는 방법이다.
 
-### 직접 실행해 확인할 때
+```bash
+cd level0 && go test -race ./...
+```
+
+```bash
+cd level0 && go test -run 'TestSplit/세_칸' ./16_testing
+```
+
+- `level0`(22장), `level3`, `level4`는 `go-sqlite3` 때문에 cgo와 C 컴파일러가 필요하고, 첫 빌드가 느리다.
+
+### 직접 실행해 확인할 때 (level1~4)
 
 - 표준 입력이 터미널이 아니면 바로 끝난다. 자동으로 확인하려면 PTY 안에서 띄워야 한다.
 - `level3`과 `level4`는 실제 기록 폴더 `~/Library/Application Support/multiterm/`을 쓴다. 시험할 때는 `HOME`을 임시 폴더로 바꿔 사용자의 기록과 서버를 건드리지 않게 한다. 소켓 경로는 macOS에서 103바이트를 넘을 수 없으니 임시 폴더 경로를 짧게 잡는다.
@@ -38,6 +48,12 @@ for d in level?; do (cd $d && echo "== $d" && gofmt -l . && go vet . && go build
 - `app.go`와 `pane.go`는 `level2`부터 이어져 내려온다. 공통 부분의 버그는 세 폴더를 모두 확인한다.
 - 각 `README.md`는 초보자를 위한 한국어 설명서이고, 소스 코드를 그대로 인용한다. 코드를 고치면 인용한 부분과 설명도 맞춘다.
 - 주석, 화면 문구, 오류 메시지는 한국어로 쓴다.
+
+### level0
+
+- 각 장의 `README.md`에 실린 코드와 실행 결과는 실제와 같다. 예제를 고치면 다시 실행해서 결과까지 맞춘다.
+- 장마다 `level1`~`level4`의 함수와 파일을 예로 들고 링크한다. 그쪽의 이름을 바꾸면 `level0`에서도 찾아 고친다.
+- `13_mutex/race`는 경쟁 상태를 보여 주려고 일부러 틀리게 만든 예제다. 고치지 않는다.
 
 ## 구조
 
