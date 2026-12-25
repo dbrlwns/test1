@@ -1,0 +1,109 @@
+// Package pane은 화면의 한 칸을 맡는다. 셸을 가짜 터미널에서 돌리고, 셸의 출력을 화면 표에 적고,
+// 어떤 명령이 끝났는지 알아낸다.
+package pane
+
+import (
+	"io"
+	"os"
+	"os/exec"
+	"path/filepath"
+
+	"charm.land/cvt"
+	"github.com/charmbracelet/x/ansi"
+	"github.com/creack/pty"
+
+	"exgo/internal/history"
+	"exgo/internal/message"
+)
+
+// Pane은 화면의 한 칸이다. 셸이 연결된 가짜 터미널과, 셸의 출력을 해석해 둔 화면 표를 갖는다.
+//
+// Pane은 스스로 잠그지 않는다. 여러 고루틴이 함께 쓸 때는 쓰는 쪽이 잠가서 한 번에 하나만 만지게 한다.
+// Read, Write, Close는 셸을 기다리느라 멈출 수 있으니, 이 셋만 잠금을 푼 채로 부른다.
+type Pane struct {
+	Screen *cvt.Emulator      // 화면 표
+	Modes  map[ansi.Mode]bool // 칸 안의 프로그램이 켜 둔 터미널 설정
+	X      int                // 창에서 이 칸이 시작되는 열
+
+	shell    *exec.Cmd
+	terminal *os.File  // 가짜 터미널(PTY)
+	recorder *recorder // 명령 기록 담당. zsh가 아니면 nil
+}
+
+// New는 셸을 하나 띄워 칸을 만든다. hookDir은 InstallHooks가 알려 준 폴더다.
+func New(width, height int, hookDir string) (*Pane, error) {
+	shell := exec.Command(shellPath())
+	screen := cvt.NewEmulator(width, height)
+	// 셸의 대화 상대는 진짜 터미널이 아니라 화면 표다. 그래서 화면 표가 이해하는 종류를 알려 준다.
+	shell.Env = append(os.Environ(), "TERM=xterm-256color", "TERM_PROGRAM=exgo", message.InsideKey+"=1")
+	var record *recorder
+	if filepath.Base(shell.Path) == "zsh" {
+		record = newRecorder(screen)
+		shell.Env = append(shell.Env, record.env(hookDir)...)
+	}
+	terminal, err := pty.StartWithSize(shell, winsize(width, height))
+	if err != nil {
+		return nil, err
+	}
+
+	p := &Pane{
+		Screen:   screen,
+		Modes:    map[ansi.Mode]bool{},
+		shell:    shell,
+		terminal: terminal,
+		recorder: record,
+	}
+	p.Screen.SetCallbacks(cvt.Callbacks{
+		EnableMode:  func(mode ansi.Mode) { p.Modes[mode] = true },
+		DisableMode: func(mode ansi.Mode) { delete(p.Modes, mode) },
+	})
+	// 프로그램이 "커서가 어디 있어?"처럼 물으면 화면 표가 답을 내놓는다. 그 답을 셸 쪽에 전한다.
+	go io.Copy(terminal, p.Screen)
+	return p, nil
+}
+
+// Read는 셸의 출력이 나올 때까지 기다렸다가 buf에 담는다. 셸이 끝났으면 오류를 돌려준다.
+func (p *Pane) Read(buf []byte) (int, error) { return p.terminal.Read(buf) }
+
+// Write는 키 입력을 셸에 보낸다. 셸이 입력을 받지 않으면 받을 때까지 기다린다.
+func (p *Pane) Write(keys []byte) (int, error) { return p.terminal.Write(keys) }
+
+// Update는 셸의 출력을 화면 표에 적고, 그 사이에 끝난 명령들을 돌려준다.
+func (p *Pane) Update(output []byte) (finished []history.Command) {
+	p.Screen.Write(output)
+	if p.recorder != nil {
+		finished, p.recorder.finished = p.recorder.finished, nil
+	}
+	return finished
+}
+
+// Records는 이 칸의 명령이 기록되는지 알려 준다. zsh만 기록한다.
+func (p *Pane) Records() bool { return p.recorder != nil }
+
+// Place는 칸을 창의 x열에 놓고 크기를 맞춘다.
+func (p *Pane) Place(x, width, height int) {
+	p.X = x
+	if width == p.Screen.Width() && height == p.Screen.Height() {
+		return
+	}
+	p.Screen.Resize(width, height)
+	pty.Setsize(p.terminal, winsize(width, height))
+}
+
+// Close는 셸이 끝난 뒤에 남은 것들을 정리한다.
+func (p *Pane) Close() {
+	p.shell.Wait()
+	p.Screen.Close()
+	p.terminal.Close()
+}
+
+func winsize(width, height int) *pty.Winsize {
+	return &pty.Winsize{Cols: uint16(width), Rows: uint16(height)}
+}
+
+func shellPath() string {
+	if path := os.Getenv("SHELL"); path != "" {
+		return path
+	}
+	return "/bin/sh"
+}

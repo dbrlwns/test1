@@ -1,0 +1,119 @@
+package pane
+
+import (
+	"crypto/rand"
+	_ "embed"
+	"encoding/base64"
+	"errors"
+	"image"
+	"os"
+	"path/filepath"
+	"strconv"
+	"strings"
+	"time"
+
+	"charm.land/cvt"
+
+	"exgo/internal/history"
+)
+
+// 명령 하나에서 저장하는 출력은 마지막 2000줄 남짓이다. 더 늘리면 칸마다 메모리를 많이 쓴다.
+const recordedLines = 2000
+
+//go:embed hooks.zsh
+var hooks []byte
+
+// InstallHooks는 zsh가 읽을 표시 스크립트를 dir에 놓고, 그 폴더를 알려 준다.
+func InstallHooks(dir string) (string, error) {
+	dir = filepath.Join(dir, "zsh")
+	if err := os.MkdirAll(dir, 0o700); err != nil {
+		return "", err
+	}
+	// 다른 창이 같은 파일을 읽거나 쓰는 중일 수 있으니, 따로 다 쓴 다음 한 번에 바꿔 놓는다.
+	file, err := os.CreateTemp(dir, "new-")
+	if err != nil {
+		return "", err
+	}
+	_, err = file.Write(hooks)
+	if err = errors.Join(err, file.Close()); err != nil {
+		os.Remove(file.Name())
+		return "", err
+	}
+	return dir, os.Rename(file.Name(), filepath.Join(dir, ".zshenv"))
+}
+
+// recorder는 셸이 보내는 표시를 보고, 명령이 언제 시작해 무엇을 출력하고 어떻게 끝났는지 알아낸다.
+type recorder struct {
+	screen   *cvt.Emulator
+	secret   string            // 이 칸의 셸만 아는 값. 출력된 글자가 표시를 흉내 내도 속지 않는다.
+	running  *history.Command  // 지금 실행 중인 명령
+	marking  bool              // 바로 다음에 오는 "여기부터 출력" 표시가 우리 셸의 것이다
+	finished []history.Command // 끝났지만 아직 저장하지 않은 명령
+}
+
+func newRecorder(screen *cvt.Emulator) *recorder {
+	r := &recorder{screen: screen, secret: rand.Text()}
+	screen.SetScrollbackSize(recordedLines)
+	screen.RegisterOscHandler(7717, r.mark)
+	// 칸 안에서 접속한 다른 셸도 133 표시를 보낼 수 있다. 우리 것이 아니면 무시한다.
+	screen.RegisterOscHandler(133, func([]byte) bool {
+		ours := r.marking
+		r.marking = false
+		return !ours
+	})
+	return r
+}
+
+// env는 zsh가 표시 스크립트를 먼저 읽게 하는 환경 변수다.
+func (r *recorder) env(hookDir string) []string {
+	env := []string{"ZDOTDIR=" + hookDir, "EXGO_SECRET=" + r.secret}
+	if original, ok := os.LookupEnv("ZDOTDIR"); ok {
+		env = append(env, "EXGO_ZDOTDIR="+original)
+	}
+	return env
+}
+
+// mark는 hooks.zsh가 보낸 표시를 처리한다.
+//
+//	7717;비밀값;start;명령;폴더
+//	7717;비밀값;end;종료 코드
+func (r *recorder) mark(data []byte) bool {
+	fields := strings.Split(string(data), ";")
+	if len(fields) < 4 || fields[1] != r.secret {
+		return true
+	}
+	switch {
+	case fields[2] == "start" && len(fields) == 5:
+		text, err1 := base64.StdEncoding.DecodeString(fields[3])
+		directory, err2 := base64.StdEncoding.DecodeString(fields[4])
+		if err1 == nil && err2 == nil {
+			r.running = &history.Command{Text: string(text), Directory: string(directory), StartedAt: time.Now()}
+			r.marking = true
+		}
+	case fields[2] == "end" && r.running != nil:
+		r.running.ExitCode, _ = strconv.Atoi(fields[3])
+		r.running.Output = r.output()
+		r.finished = append(r.finished, *r.running)
+		r.running = nil
+	}
+	return true
+}
+
+// output은 명령을 입력한 줄 다음부터 커서까지, 화면 표에 남은 글자를 꺼낸다.
+// 화면 표에서 꺼내므로 색 신호나 진행률처럼 덮어쓴 글자는 섞이지 않는다.
+func (r *recorder) output() string {
+	start := -r.screen.ScrollbackLen() // 출력이 너무 길어 표시가 사라졌으면, 남아 있는 맨 위부터
+	if marks := r.screen.Marks(cvt.OutputStart); len(marks) > 0 {
+		start = marks[len(marks)-1] + 1
+	}
+	cursor := r.screen.CursorPosition()
+	if start > cursor.Y {
+		return ""
+	}
+	text := r.screen.Text(image.Pt(0, start), cursor)
+	if !strings.HasSuffix(text, "\n") {
+		// 출력이 줄바꿈 없이 끝나면 zsh가 뒤에 %를 붙여 보여 준다. 출력이 아니므로 뺀다.
+		text = strings.TrimSuffix(strings.TrimRight(text, " "), "%")
+	}
+	return strings.TrimRight(text, " \n")
+}
