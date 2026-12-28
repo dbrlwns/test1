@@ -31,6 +31,9 @@ const (
 	// scrollGuide는 올려 보는 동안, selectGuide는 여러 줄을 고르는 동안 맨 아랫줄에 나온다.
 	scrollGuide = "↑↓ 한 줄 · U D 한 쪽 · Space 여러 줄 고르기 · Enter 복사 · Esc 끝내기"
 	selectGuide = "↑↓ U D 더 고르기 · Enter 고른 줄 복사 · Esc 고르기 취소"
+	// rollGuide는 휠로 올려 보는 동안, dragGuide는 마우스로 고르는 동안 나온다.
+	rollGuide = "지난 화면이에요. 휠을 내리거나 아무 키나 누르면 돌아가요."
+	dragGuide = "손을 떼면 복사돼요. 끄는 동안 휠을 굴리면 더 길게 고를 수 있어요."
 	// fullScreenGuide는 화면 전체를 쓰는 프로그램(Claude, vim)의 칸에서 나온다. 지나간 글은 그 프로그램만 갖고 있다.
 	fullScreenGuide = "지난 글은 Esc 누르고 fn+↑ · ↑↓ 줄 · Space 여러 줄 고르기 · Enter 복사"
 	// secretGuide는 시크릿 모드를 켜면 나온다. 다른 프로그램이 따로 남기는 기록까지 막아 준다고 오해하면 안 된다.
@@ -45,8 +48,10 @@ const (
 type app struct {
 	mu         sync.Mutex // 여러 고루틴이 아래 값들을 함께 쓰므로, 한 번에 하나만 만지게 한다.
 	tabs       []*tab
-	active     *tab // 보고 있는 탭. 모든 셸이 끝났으면 nil
-	previous   *tab // 직전에 보던 탭
+	active     *tab  // 보고 있는 탭. 모든 셸이 끝났으면 nil
+	previous   *tab  // 직전에 보던 탭
+	tabEnds    []int // 탭 줄에 그린 탭들이 끝나는 열. 어느 탭을 눌렀는지 알아낼 때 쓴다.
+	mouse      bool  // 마우스를 받는다. 끄면 터미널 앱이 원래 하던 대로 쓴다.
 	cols, rows int
 	drawn      []string // 지난번에 그린 줄들. 달라진 줄만 다시 그리려고 기억한다.
 	search     *search  // 검색 화면. 닫혀 있으면 nil
@@ -67,7 +72,7 @@ type app struct {
 
 func newApp(dir string, cols, rows int) (*app, error) {
 	directory, _ := os.Getwd() // 폴더가 지워졌으면 알 수 없다. 그래도 셸은 띄운다.
-	a := &app{directory: directory, changed: make(chan struct{}, 1), leave: make(chan struct{}, 1), done: make(chan struct{})}
+	a := &app{directory: directory, mouse: true, changed: make(chan struct{}, 1), leave: make(chan struct{}, 1), done: make(chan struct{})}
 	if err := a.startRecording(dir); err != nil { // 기록하지 못해도 셸은 쓸 수 있어야 한다.
 		a.unavailable = err
 		a.greeting = unavailableGreeting
@@ -361,6 +366,10 @@ func (a *app) frame() []byte {
 // scrollHelp는 올려 보는 동안 맨 아랫줄에 보여 줄, 지금 누를 수 있는 키다.
 func scrollHelp(p *pane.Pane) string {
 	switch {
+	case p.Scroll.Dragging():
+		return dragGuide
+	case !p.Scroll.ByLine:
+		return rollGuide
 	case p.Scroll.Selecting():
 		return selectGuide
 	case p.Screen.IsAltScreen():
@@ -399,6 +408,12 @@ func (a *app) paint(rows []string, x, y int, showCursor bool, modes map[ansi.Mod
 			out.WriteString(ansi.ResetMode(mode))
 		}
 	}
+	// 창 전체를 쓰는 화면에서는 옆 칸의 글자가 섞일 일이 없으니, 터미널 앱에서 바로 끌어서 복사하게 둔다.
+	if a.mouse && a.search == nil && a.help == nil {
+		out.WriteString(ansi.SetMode(message.MouseModes...))
+	} else {
+		out.WriteString(ansi.ResetMode(message.MouseModes...))
+	}
 	out.WriteString(moveTo(x, y))
 	if showCursor {
 		out.WriteString(ansi.ShowCursor)
@@ -429,6 +444,9 @@ func (a *app) label(i int) string {
 			text = " 이 칸은 기록 안 함"
 		}
 	}
+	if i != t.focus && p.Scroll != nil {
+		text = " 지난 화면이에요"
+	}
 	if p.Private() {
 		text = " 시크릿 ·" + text
 	}
@@ -458,10 +476,26 @@ type keyboard struct {
 	commandNext bool       // 방금 Ctrl+B를 눌렀다
 	resizing    bool       // 크기를 조절하는 중이라, 방향키를 셸에 보내지 않는다
 	asked       *pane.Pane // 명령이 실행 중인데도 닫을지 물어본 칸
+	pointer     pointer
 }
 
-// press는 키 입력을 선택된 칸의 셸에 보낸다. Ctrl+B 다음에 온 키 하나만 이 프로그램이 쓴다.
+// press는 창에서 들어온 것을 처리한다. 키 입력 사이에 마우스 신호가 섞여 온다.
 func (k *keyboard) press(data []byte) {
+	for {
+		keys, m, rest := k.pointer.cut(data)
+		if len(keys) > 0 || m == nil {
+			k.typed(keys)
+		}
+		if m == nil {
+			return
+		}
+		k.point(*m)
+		data = rest
+	}
+}
+
+// typed는 키 입력을 선택된 칸의 셸에 보낸다. Ctrl+B 다음에 온 키 하나만 이 프로그램이 쓴다.
+func (k *keyboard) typed(data []byte) {
 	a := k.app
 	if len(data) > 0 {
 		a.setNotice("")
@@ -559,6 +593,8 @@ func (k *keyboard) command(key string) {
 	switch key {
 	case "1", "2", "3", "4", "5", "6", "7", "8", "9":
 		a.selectTab(int(key[0] - '0'))
+	case "m", "M", "ㅡ":
+		a.toggleMouse()
 	case "t", "T", "ㅅ", "ㅆ", "\x14":
 		a.addTab()
 	case "s", "S", "ㄴ", "\x13":
@@ -636,22 +672,26 @@ func (a *app) coverKey(key string) {
 func (a *app) startScroll() {
 	a.mu.Lock()
 	defer a.mu.Unlock()
-	switch p := a.focused(); {
-	case p == nil:
-	case p.Scroll == nil:
-		p.StartScroll()
-	default:
-		p.Scroll.Page(-1)
+	p := a.focused()
+	if p == nil {
+		return
 	}
+	if p.Scroll == nil {
+		p.StartScroll()
+	}
+	if !p.Scroll.ByLine {
+		p.Scroll.StartLines()
+	}
+	p.Scroll.Page(-1)
 	a.requestDraw()
 }
 
-// scrolling은 선택된 칸을 올려 보는 중인지 알려 준다.
+// scrolling은 선택된 칸에서 줄을 고르는 중이라 키를 셸에 보내면 안 되는지 알려 준다. 휠로 보기만 할 때는 아니다.
 func (a *app) scrolling() bool {
 	a.mu.Lock()
 	defer a.mu.Unlock()
 	p := a.focused()
-	return p != nil && p.Scroll != nil
+	return p != nil && p.Scroll != nil && p.Scroll.ByLine
 }
 
 // scrollKey는 올려 보는 동안 누른 키를 처리한다. 정해 둔 키가 아니면 무시한다. 셸로 보내면
@@ -698,14 +738,22 @@ func (a *app) copyScroll() {
 		a.setNotice("빈 줄이라 복사할 글자가 없어요.")
 		return
 	}
-	if err := copyText(text); err != nil { // 다른 프로그램을 기다리므로 잠금을 푼 채로 한다
-		a.setNotice("복사하지 못했어요: " + err.Error())
-		return
+	if a.copy(text) {
+		a.mu.Lock()
+		p.Scroll = nil
+		a.mu.Unlock()
+		a.requestDraw()
 	}
-	a.mu.Lock()
-	p.Scroll = nil
-	a.mu.Unlock()
+}
+
+// copy는 글자를 복사하고 결과를 알린다. 다른 프로그램을 기다리므로 잠금을 푼 채로 부른다.
+func (a *app) copy(text string) (copied bool) {
+	if err := copyText(text); err != nil {
+		a.setNotice("복사하지 못했어요: " + err.Error())
+		return false
+	}
 	a.setNotice(fmt.Sprintf("%d줄을 복사했어요. ⌘V로 붙여 넣으세요.", strings.Count(text, "\n")+1))
+	return true
 }
 
 // copyText는 글자를 맥의 클립보드에 넣는다. 터미널에 부탁하는 방법(OSC 52)은 맥의 기본 터미널이 받지 않는다.
@@ -722,6 +770,13 @@ func (a *app) send(data []byte) {
 	if p != nil && len(data) > 0 && p.Alert != "" {
 		p.Alert = "" // 사용자가 보고 답했다
 		a.requestDraw()
+	}
+	if p != nil && len(data) > 0 && p.Scroll != nil { // 휠로 올려 보다가 입력하면 지금 화면으로 돌아온다
+		p.Scroll = nil
+		a.requestDraw()
+		if string(data) == "\x1b" { // 돌아오려고 누른 Esc다
+			data = nil
+		}
 	}
 	a.mu.Unlock()
 	// 셸이 입력을 받지 않으면 여기서 멈춘다. 그동안에도 화면은 그려야 하므로 잠금을 푼 뒤에 쓴다.

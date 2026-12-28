@@ -119,7 +119,7 @@ func show(server *message.Link, stdin int) (goodbye string, err error) {
 
 	// 별도의 화면으로 바꿔서 그리고, 끝나면 원래 보던 화면으로 돌아간다.
 	os.Stdout.WriteString(ansi.SetModeAltScreenSaveCursor)
-	defer os.Stdout.WriteString(ansi.ResetMode(message.SharedModes...) + ansi.ShowCursor + ansi.ResetModeAltScreenSaveCursor)
+	defer os.Stdout.WriteString(ansi.ResetMode(message.SharedModes...) + ansi.ResetMode(message.MouseModes...) + ansi.ShowCursor + ansi.ResetModeAltScreenSaveCursor)
 
 	// 창 크기를 먼저 알려야 서버가 그림을 보내기 시작한다.
 	resized <- syscall.SIGWINCH

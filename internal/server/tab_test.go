@@ -28,11 +28,11 @@ func (w *window) lines() []string {
 	return strings.Split(ansi.Strip(w.screen.Render()), "\n")
 }
 
-// silent는 셸 대신 쓰는 프로그램이다. 입력을 기다리기만 하고 프롬프트를 쓰지 않아서, 화면에 write로 쓴 글자만 남는다.
+// silent는 셸 대신 쓰는 프로그램이다. 입력을 기다리기만 하고 프롬프트를 쓰지 않아서, 화면에 show로 쓴 글자만 남는다.
 const silent = "/bin/cat"
 
-// write는 칸 안의 프로그램이 출력한 것처럼 글자를 쓴다.
-func write(a *app, p *pane.Pane, text string) {
+// show는 칸 안의 프로그램이 출력한 것처럼 글자를 쓴다.
+func show(a *app, p *pane.Pane, text string) {
 	a.mu.Lock()
 	defer a.mu.Unlock()
 	p.Update([]byte(text))
@@ -58,8 +58,8 @@ func TestTabs(t *testing.T) {
 	}
 
 	w := openWindow(a)
-	write(a, first.panes[0], "in the first")
-	write(a, third.panes[0], "in the third")
+	show(a, first.panes[0], "in the first")
+	show(a, third.panes[0], "in the third")
 	if lines := w.lines(); !strings.Contains(lines[1], "in the third") || !strings.HasPrefix(lines[0], " 1 ") {
 		t.Errorf("탭 줄과 세 번째 탭이 보여야 하는데 %q, %q", lines[0], lines[1])
 	}
@@ -119,8 +119,8 @@ func TestStackedPanes(t *testing.T) {
 	}
 	keys.press([]byte(commandKey + "s"))
 	heights("위아래로 바꾼 뒤", 11, 11) // 11 + 안내 줄 + 11 + 안내 줄 = 24
-	write(a, a.active.panes[0], "above")
-	write(a, a.active.panes[1], "below")
+	show(a, a.active.panes[0], "above")
+	show(a, a.active.panes[1], "below")
 	w := openWindow(a)
 	lines := w.lines()
 	if !strings.HasPrefix(lines[0], "above") || !strings.HasPrefix(lines[12], "below") || strings.Contains(strings.Join(lines, ""), "│") {

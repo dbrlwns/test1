@@ -323,6 +323,7 @@ func TestCommandKeys(t *testing.T) {
 	moved := func(a *app) bool { return a.active.focus == 1 && paneCount(a) == 2 }
 	added := func(a *app) bool { return strings.Contains(a.notice, "2개까지") } // 이미 둘이라 거절한다
 	opened := func(a *app) bool { return tabCount(a) == 2 }
+	unplugged := func(a *app) bool { return !a.mouse }
 	turned := func(a *app) bool { return a.active.stacked }
 	left := func(a *app) bool { return len(a.leave) == 1 }
 	secret := func(a *app) bool { return strings.Contains(a.notice, "원래 기록하지 않아요") } // sh에서는 켤 것이 없다
@@ -336,6 +337,7 @@ func TestCommandKeys(t *testing.T) {
 		"p": secret, "P": secret, "ㅔ": secret, "ㅖ": secret, "\x10": secret,
 		"u": (*app).scrolling, "U": (*app).scrolling, "ㅕ": (*app).scrolling, "\x15": (*app).scrolling, "[": (*app).scrolling,
 		"?": (*app).covered,
+		"m": unplugged, "M": unplugged, "ㅡ": unplugged,
 		"d": left, "D": left, "ㅇ": left, "\x04": left,
 	} {
 		a := startApp(t, 80)
@@ -702,7 +704,7 @@ func TestDeleteInSearch(t *testing.T) {
 
 // 안내가 너비 80글자인 창에서 잘리면 안 된다. 맨 앞에 빈칸이 하나 붙는다.
 func TestGuidesFit(t *testing.T) {
-	for _, guide := range []string{commandGuide, resizeGuide, scrollGuide, selectGuide, fullScreenGuide, secretGuide, greeting, unavailableGreeting} {
+	for _, guide := range []string{commandGuide, resizeGuide, scrollGuide, selectGuide, rollGuide, dragGuide, fullScreenGuide, secretGuide, greeting, unavailableGreeting} {
 		if width := ansi.StringWidth(guide) + 1; width > 80 {
 			t.Errorf("너비 %d: %s", width, guide)
 		}

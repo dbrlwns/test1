@@ -305,9 +305,10 @@ func (a *app) enlarge(step int) {
 		a.notice = "칸이 하나뿐이라 크기를 바꿀 수 없어요."
 		return
 	}
-	length, least, amount := a.cols, minPaneWidth, 2*step // 글자는 높이가 너비의 두 배쯤이라, 너비는 두 글자씩 바꾼다.
+	length, least := a.divided()
+	amount := 2 * step // 글자는 높이가 너비의 두 배쯤이라, 너비는 두 글자씩 바꾼다.
 	if t.stacked {
-		length, least, amount = a.rows-a.top()-1, minPaneHeight, step
+		amount = step
 	}
 	if t.focus == 1 {
 		amount = -amount
@@ -321,7 +322,22 @@ func (a *app) enlarge(step int) {
 		}
 		return
 	}
-	t.ratio = float64(next-1) / float64(length-3) // split의 계산을 거꾸로 한다. 그래야 창 크기를 되돌렸을 때 똑같이 돌아온다.
+	a.divide(next)
+}
+
+// divided는 두 칸이 나눠 갖는 길이와, 칸마다 남아야 하는 길이다.
+func (a *app) divided() (length, least int) {
+	if a.active.stacked {
+		return a.rows - a.top() - 1, minPaneHeight
+	}
+	return a.cols, minPaneWidth
+}
+
+// divide는 첫 칸의 길이를 first로 바꾼다. split의 계산을 거꾸로 해서 비율로 적어 두므로,
+// 창 크기를 바꿨다가 되돌리면 똑같이 돌아온다.
+func (a *app) divide(first int) {
+	length, _ := a.divided()
+	a.active.ratio = float64(first-1) / float64(length-3)
 	a.layout()
 }
 
@@ -342,10 +358,12 @@ func (a *app) equalize() {
 func (a *app) tabLine() string {
 	var line strings.Builder
 	used := 0
+	a.tabEnds = nil
 	for i, t := range a.tabs {
 		text := fmt.Sprintf(" %d%s %s ", i+1, t.alert(), t.name())
 		width := min(ansi.StringWidth(text), a.cols/len(a.tabs))
 		used += width
+		a.tabEnds = append(a.tabEnds, used)
 		style := "\x1b[2m"
 		switch {
 		case t == a.active:

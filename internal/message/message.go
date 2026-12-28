@@ -23,6 +23,9 @@ const PaneKey = "EXGO_PANE"
 // 그래야 방향키와 붙여넣기가 그 프로그램이 기대하는 모양으로 들어온다.
 var SharedModes = []ansi.Mode{ansi.ModeCursorKeys, ansi.ModeBracketedPaste}
 
+// MouseModes는 진짜 터미널이 마우스를 이 프로그램에 넘기게 하는 설정이다. 누르기, 끌기, 휠이 온다.
+var MouseModes = []ansi.Mode{ansi.ModeMouseButtonEvent, ansi.ModeMouseExtSgr}
+
 // Request는 화면 담당이나 Claude의 훅이 서버에 보내는 것이다.
 type Request struct {
 	Keys       []byte

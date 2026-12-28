@@ -4,10 +4,13 @@ package pane
 
 import (
 	"crypto/rand"
+	"fmt"
+	"image"
 	"io"
 	"os"
 	"os/exec"
 	"path/filepath"
+	"strings"
 	"syscall"
 	"time"
 
@@ -135,6 +138,44 @@ func (p *Pane) SetPrivate(on bool) {
 	p.recorder.private = on
 }
 
+// WantsMouse는 칸 안의 프로그램이 마우스를 직접 쓰는지 알려 준다. Claude와 vim이 그렇다.
+func (p *Pane) WantsMouse() bool {
+	return p.Modes[ansi.ModeMouseNormal] || p.Modes[ansi.ModeMouseButtonEvent] || p.Modes[ansi.ModeMouseAnyEvent]
+}
+
+// MouseKeys는 칸의 (x, y)에서 생긴 마우스 신호를, 칸 안의 프로그램이 알아듣는 모양으로 만든다.
+// 받지 않겠다고 한 신호면 비어 있다. cvt의 SendMouse는 프로그램이 입력을 받을 때까지 멈춰서 쓰지 않는다.
+func (p *Pane) MouseKeys(button, x, y int, release bool) []byte {
+	const motion = 32
+	if !p.WantsMouse() || button&motion != 0 && !p.Modes[ansi.ModeMouseButtonEvent] && !p.Modes[ansi.ModeMouseAnyEvent] {
+		return nil
+	}
+	x, y = min(max(x, 0), p.Screen.Width()-1), min(max(y, 0), p.Screen.Height()-1)
+	if p.Modes[ansi.ModeMouseExtSgr] {
+		return []byte(ansi.MouseSgr(byte(button), x, y, release))
+	}
+	if release {
+		button |= 3 // 옛 방식은 어느 단추를 뗐는지 알려 주지 못한다
+	}
+	const last = 222 // 옛 방식이 나타낼 수 있는 마지막 자리
+	return []byte{'\x1b', '[', 'M', byte(button + 32), byte(min(x, last) + 33), byte(min(y, last) + 33)}
+}
+
+// WheelKeys는 화면 전체를 쓰지만 마우스는 모르는 프로그램(less, man)에서 휠 대신 보낼 방향키다. 그런 프로그램이 아니면 비어 있다.
+func (p *Pane) WheelKeys(lines int) []byte {
+	if !p.Screen.IsAltScreen() {
+		return nil
+	}
+	key := "\x1b["
+	if p.Modes[ansi.ModeCursorKeys] {
+		key = "\x1bO"
+	}
+	if lines < 0 {
+		return []byte(strings.Repeat(key+"A", -lines))
+	}
+	return []byte(strings.Repeat(key+"B", lines))
+}
+
 // Place는 칸을 창의 x열 y줄에 놓고 크기를 맞춘다.
 func (p *Pane) Place(x, y, width, height int) {
 	p.X, p.Y = x, y
@@ -142,8 +183,27 @@ func (p *Pane) Place(x, y, width, height int) {
 		return
 	}
 	p.Scroll = nil // 너비가 바뀌면 줄이 다시 나뉘어서, 보던 자리를 찾을 수 없다
+	if width != p.Screen.Width() {
+		p.erasePrompt()
+	}
 	p.Screen.Resize(width, height)
 	pty.Setsize(p.terminal, winsize(width, height))
+}
+
+// erasePrompt는 zsh가 입력을 기다리고 있으면 프롬프트 줄을 지운다. 너비가 바뀌면 zsh가 옛 프롬프트의
+// 줄 수만큼 올라가서 다시 그리는데, 그 전에 화면 표가 긴 프롬프트를 여러 줄로 나누면 조각이 남는다.
+func (p *Pane) erasePrompt() {
+	screen := p.Screen
+	waiting := p.Modes[ansi.ModeBracketedPaste] // zsh는 입력을 기다리는 동안에만 켠다
+	if !p.Records() || p.Running() || !waiting || screen.IsAltScreen() {
+		return
+	}
+	cursor := screen.CursorPosition().Y
+	top := cursor
+	for top > 0 && !strings.Contains(screen.Text(image.Pt(screen.Width()-1, top-1), image.Pt(0, top)), "\n") {
+		top--
+	}
+	fmt.Fprintf(screen, "\x1b[%d;1H\x1b[J\x1b[%d;1H", top+1, cursor+1)
 }
 
 // Hangup은 셸에 터미널이 닫혔다고 알린다. 셸은 실행 중인 명령과 함께 끝나고, 그러면 Read가 오류를 돌려준다.
