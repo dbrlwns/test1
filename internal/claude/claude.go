@@ -1,8 +1,8 @@
 // Package claude는 칸에서 켠 Claude Code와 나눈 대화를 서버에 알린다.
 //
 // Claude Code에는 정해진 순간에 다른 프로그램을 불러 주는 훅이 있다. 서버가 Install로 훅 설정을 만들어 두면,
-// hooks.zsh가 claude를 그 설정과 함께 실행한다. Claude Code는 질문을 받았을 때와 답변이 끝났을 때
-// "exgo-hook hook <기록 폴더>"를 부르고, 그러면 Hook이 서버에 그 내용을 보낸다.
+// hooks.zsh가 claude를 그 설정과 함께 실행한다. Claude Code는 질문을 받았을 때, 답변이 끝났을 때, 허락을
+// 기다릴 때, 오류로 멈췄을 때 "exgo-hook hook <기록 폴더>"를 부르고, 그러면 Hook이 서버에 그 내용을 보낸다.
 package claude
 
 import (
@@ -51,7 +51,7 @@ func Install(dir string) (settings string, err error) {
 	}
 	run := []group{{[]command{{"command", quote(hook) + " hook " + quote(dir), 5}}}}
 	text, err := json.MarshalIndent(map[string]any{
-		"hooks": map[string][]group{"UserPromptSubmit": run, "Stop": run},
+		"hooks": map[string][]group{"UserPromptSubmit": run, "Stop": run, "PermissionRequest": run, "StopFailure": run},
 	}, "", "  ")
 	if err != nil {
 		return "", err
@@ -124,15 +124,20 @@ func parse(input io.Reader) (*message.Claude, error) {
 	if err := json.NewDecoder(input).Decode(&event); err != nil {
 		return nil, err
 	}
-	if event.PromptID == "" { // 짝을 모르면 시크릿 모드에서 물은 답변이 다른 질문에 붙을 수 있다.
+	stored := event.Name == "UserPromptSubmit" || event.Name == "Stop"
+	if stored && event.PromptID == "" { // 짝을 모르면 시크릿 모드에서 물은 답변이 다른 질문에 붙을 수 있다.
 		return nil, errors.New("질문 번호가 없어요. Claude Code를 새 버전으로 바꿔 주세요")
 	}
 	news := &message.Claude{Conversation: event.SessionID, Prompt: event.PromptID, Directory: event.Directory}
 	switch event.Name {
 	case "UserPromptSubmit":
-		news.Text = event.Prompt
+		news.Event, news.Text = message.Asked, event.Prompt
 	case "Stop":
-		news.Answered, news.Text = true, event.Answer
+		news.Event, news.Text = message.Answered, event.Answer
+	case "PermissionRequest":
+		news.Event = message.Waiting
+	case "StopFailure":
+		news.Event = message.Failed
 	default:
 		return nil, fmt.Errorf("모르는 훅이에요: %q", event.Name)
 	}

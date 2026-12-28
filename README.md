@@ -1,6 +1,6 @@
 # exGo
 
-창을 닫아도 작업이 계속되는 다중 터미널이에요. 창 하나를 여러 칸으로 나눠 쓰고, 지금까지 실행한 명령과 출력, Claude와 나눈 대화를 찾아볼 수 있어요.
+창을 닫아도 작업이 계속되는 다중 터미널이에요. 탭을 여러 개 열고 탭마다 두 칸으로 나눠 쓰고, 지금까지 실행한 명령과 출력, Claude와 나눈 대화를 찾아볼 수 있어요.
 
 ```bash
 cd ~/Desktop/exGo && go run .
@@ -8,10 +8,13 @@ cd ~/Desktop/exGo && go run .
 
 | 키 | 하는 일 |
 |---|---|
-| Ctrl+B를 눌렀다 뗀 뒤 `N` | 새 칸 만들기 |
-| Ctrl+B를 눌렀다 뗀 뒤 `W` | 지금 칸 닫기. 실행 중인 명령이 있으면 먼저 물어봐요 |
-| Ctrl+B를 눌렀다 뗀 뒤 ← → | 칸 옮기기 |
-| Ctrl+B를 눌렀다 뗀 뒤 `R` | 칸 크기 조절. → 넓게, ← 좁게, `=` 모두 똑같이, Enter 끝내기 |
+| Ctrl+B를 눌렀다 뗀 뒤 `T` | 새 탭 만들기. 9개까지 열 수 있어요 |
+| Ctrl+B를 눌렀다 뗀 뒤 `1`~`9` | 그 번호의 탭으로 가기 |
+| Ctrl+B를 눌렀다 뗀 뒤 `N` | 지금 탭을 두 칸으로 나누기 |
+| Ctrl+B를 눌렀다 뗀 뒤 `S` | 두 칸을 좌우나 위아래로 바꾸기 |
+| Ctrl+B를 눌렀다 뗀 뒤 ← → | 옆 칸으로 가기. ↑ ↓도 돼요 |
+| Ctrl+B를 눌렀다 뗀 뒤 `W` | 지금 칸 닫기. 칸이 하나면 탭이 닫혀요. 실행 중인 명령이 있으면 먼저 물어봐요 |
+| Ctrl+B를 눌렀다 뗀 뒤 `R` | 칸 크기 조절. → 크게, ← 작게, `=` 똑같이, Enter 끝내기 |
 | Ctrl+B를 눌렀다 뗀 뒤 `P` | 지금 칸의 시크릿 모드 켜고 끄기. 켠 동안에는 기록하지 않아요 |
 | Ctrl+B를 눌렀다 뗀 뒤 `/` | 기록 검색. 목록에서 Ctrl+D를 누르면 지울 수 있어요 |
 | Ctrl+B를 눌렀다 뗀 뒤 `U` | 지나간 화면 올려 보기와 복사 |
@@ -36,12 +39,15 @@ exGo/
     │   └── client.go        화면 담당. 키를 보내고, 받은 그림을 보여 줘요
     ├── server/
     │   ├── server.go        접속을 받고 그림을 보내요
-    │   ├── app.go           키를 칸에 나눠 주고, 칸들을 한 화면으로 합쳐요
+    │   ├── app.go           키를 칸에 나눠 주고, 보고 있는 탭을 한 화면으로 합쳐요
     │   ├── app_test.go      app.go의 테스트
+    │   ├── tab.go           탭과 칸을 만들고, 없애고, 제자리에 놓아요
+    │   ├── tab_test.go      tab.go의 테스트
     │   ├── search.go        검색 화면
     │   └── help.go          단축키 화면
     ├── pane/
     │   ├── pane.go          칸 하나. 셸과 그 화면 표
+    │   ├── folder.go        칸의 셸이 지금 있는 폴더를 맥에 물어봐요
     │   ├── scroll.go        지나간 화면 올려 보기
     │   ├── scroll_test.go   scroll.go의 테스트
     │   ├── record.go        명령이 언제 시작하고 끝났는지 알아내요
@@ -92,17 +98,36 @@ main ─┬─→ client ───→ message
 | 6 | `server`의 `serve`, `frame` | 칸들을 한 화면으로 합쳐 `message.Reply`에 담아 보내요 |
 | 7 | `client`의 `show` | 받은 그림을 내 터미널에 써요 |
 
+## 탭과 Claude 표시
+
+처음에는 칸 하나로 시작해요. 탭을 하나 더 열면 맨 윗줄에 탭 줄이 생겨요.
+
+```
+ 1✓ exGo·claude  2 shop  3! blog·claude              Ctrl+B 떼고 숫자
+```
+
+탭 이름은 그 칸의 폴더와 실행 중인 프로그램이에요. 숫자 옆의 표시는 **보고 있지 않은 탭의 Claude**에게 생긴 일을 알려 줘요.
+
+| 표시 | 뜻 | 사라지는 때 |
+|---|---|---|
+| `✓` | 답변이 끝났어요 | 그 탭을 보면 |
+| `!` | 허락이나 대답을 기다려요. 오류로 멈췄을 때도 나와요 | 그 칸에 키를 입력하면 |
+
+처음 생겼을 때는 맨 아랫줄에도 한 번 알려 줘요. 시크릿 모드에서도 표시는 나오고, 저장만 하지 않아요. zsh에서 `claude`로 켠 Claude만 알 수 있어요. 빈칸으로 시작하거나 `--settings`를 직접 넘기면 표시가 나오지 않아요.
+
 ## 새 칸이 생기는 과정
 
-Ctrl+B 다음에 `N`을 누르면 `server/app.go`가 이렇게 움직여요.
+Ctrl+B 다음에 `N`을 누르면 이렇게 움직여요.
 
-1. `press`가 Ctrl+B 다음에 온 `N`을 `command`에 넘기고, `command`가 `addPane`을 불러요.
-2. `addPane`은 칸이 하나 늘었을 때의 너비를 `split`으로 먼저 계산해요. 크기를 바꿔 둔 칸들은 그 비율을 지켜요. 그러다 한 칸이라도 10글자보다 좁아지면 모두 똑같이 나눠 보고, 그래도 좁으면 만들지 않고 맨 아랫줄에 이유를 보여 줘요.
-3. `pane.New`로 셸을 띄우고, 선택된 칸의 바로 오른쪽에 끼워 넣어요. 이제 새 칸이 선택된 칸이에요.
-4. `layout`이 모든 칸의 자리와 크기를 다시 맞춰요.
-5. `go a.watch(p)`로 새 칸의 출력을 읽는 고루틴을 띄워요. 고루틴은 칸마다 하나씩 있어요.
+1. `server/app.go`의 `press`가 Ctrl+B 다음에 온 `N`을 `command`에 넘기고, `command`가 `server/tab.go`의 `addPane`을 불러요.
+2. `addPane`은 두 칸이 놓일 자리를 `places`로 먼저 계산해요. 너비 10글자나 높이 3줄보다 작아지면 만들지 않고 맨 아랫줄에 이유를 보여 줘요.
+3. `pane.New`로 셸을 띄워 탭에 더해요. 이제 새 칸이 선택된 칸이에요.
+4. `layout`이 모든 칸의 자리와 크기를 다시 맞춰요. 가려진 탭의 칸도 함께 맞춰요.
+5. `go a.watch`로 새 칸의 출력을 읽는 고루틴을 띄워요. 고루틴은 칸마다 하나씩 있어요.
 
-새 칸의 셸은 이 프로그램을 처음 실행한 폴더에서 시작해요. 다른 칸에서 `cd`로 옮겨 간 폴더는 따라가지 않아요.
+`T`를 누르면 `addTab`이 새 탭을 만들고, 그 안에 칸 하나를 같은 방법으로 띄워요.
+
+새 칸과 새 탭은 **지금 칸에서 `cd`로 옮겨 간 폴더**에서 시작해요. 셸이 명령을 실행하는 중이면 물어볼 수 없어서, `pane/folder.go`가 셸 대신 맥에 물어봐요.
 
 ## 칸이 닫히는 과정
 
@@ -111,7 +136,7 @@ Ctrl+B 다음에 `W`를 누르면 이렇게 움직여요.
 1. `command`가 `closePane`을 불러요. 명령이 실행 중이면 닫지 않고 맨 아랫줄에 알려 줘요. 이때는 Ctrl+B `W`를 한 번 더 눌러야 닫혀요.
 2. `pane`의 `Hangup`이 셸에 "터미널이 닫혔다"는 신호를 보내요. 터미널 창을 그냥 닫았을 때 셸이 받는 신호와 같아요. 셸은 실행 중이던 명령과 함께 끝나요.
 3. 그 칸의 출력을 읽던 `watch`가 셸이 끝난 것을 알고, 끝나지 않은 명령과 세션의 끝을 저장한 뒤 `remove`를 불러요.
-4. `remove`가 칸을 빼고, `layout`이 남은 칸을 넓혀요. 선택은 왼쪽 칸으로 가니까, 새 칸을 만들기 전에 있던 칸으로 돌아와요.
+4. `remove`가 칸을 빼고, `layout`이 남은 칸을 넓혀요. 탭의 마지막 칸이었으면 탭도 없애고, 직전에 보던 탭으로 돌아가요.
 
 `exit`를 입력하면 셸이 스스로 끝나고, 그 뒤는 3번부터 똑같아요.
 
@@ -121,9 +146,9 @@ Ctrl+B 다음에 `W`를 누르면 이렇게 움직여요.
 
 Ctrl+B 다음에 `R`을 누르면 방향키가 셸로 가지 않고 크기를 바꿔요. Ctrl+B를 다시 누르지 않고 이어서 누를 수 있어요.
 
-1. `resizeKey`가 방향키를 받아 `widen`을 불러요. 한 번에 두 글자씩 바뀌어요.
-2. `widen`은 선택된 칸을 넓히고 오른쪽 칸을 좁혀요. 오른쪽에 내줄 칸이 없으면 왼쪽 칸이 내줘요. 어느 칸도 10글자보다 좁아지지 않아요.
-3. 바뀐 너비를 칸마다 몫(`Share`)으로 적어 둬요. 창 크기가 바뀌면 `split`이 이 비율대로 다시 나눠요.
+1. `resizeKey`가 방향키를 받아 `enlarge`를 불러요. 좌우로 놓았으면 두 글자씩, 위아래로 놓았으면 한 줄씩 바뀌어요.
+2. `enlarge`는 선택된 칸을 키우고 옆 칸을 줄여요. 어느 칸도 너비 10글자, 높이 3줄보다 작아지지 않아요.
+3. 바뀐 크기를 첫 칸의 비율(`ratio`)로 적어 둬요. 창 크기가 바뀌면 `split`이 이 비율대로 다시 나눠요.
 
 Enter나 Esc를 누르면 끝나요. 다른 키를 누르면 조절이 끝나고, 그 키는 셸로 들어가요.
 
@@ -219,14 +244,15 @@ SQLite는 보통 지운 글자를 파일 안에 그대로 남겨 두고 "빈자�
 | 하고 싶은 일 | 볼 곳 |
 |---|---|
 | 단축키 더하기 | `server/app.go`의 `command` |
-| 칸을 만들고 없애기 | `server/app.go`의 `addPane`, `closePane`, `remove` |
-| 칸의 배치 바꾸기 | `server/app.go`의 `split`, `layout`, `frame` |
-| 칸의 크기 조절 바꾸기 | `server/app.go`의 `resizeKey`, `widen`, `equalize` |
+| 탭과 칸을 만들고 없애기 | `server/tab.go`의 `openTab`, `addPane`, `remove`, `server/app.go`의 `closePane` |
+| 칸의 배치 바꾸기 | `server/tab.go`의 `places`, `layout`, 그리기는 `server/app.go`의 `frame` |
+| 칸의 크기 조절 바꾸기 | `server/tab.go`의 `enlarge`, `equalize`, 키는 `server/app.go`의 `resizeKey` |
+| 탭 줄과 Claude 표시 바꾸기 | `server/tab.go`의 `tabLine`, `name`, 표시를 붙이는 곳은 `server/app.go`의 `hearClaude` |
 | 안내 줄의 글자 바꾸기 | `server/app.go`의 `label`, `commandGuide`, `resizeGuide`, `scrollHelp` |
 | 올려 보기 바꾸기 | `pane/scroll.go`. 키는 `server/app.go`의 `scrollKey`, 복사는 `copyText` |
 | 단축키 화면 바꾸기 | `server/help.go`의 `shortcuts`. 단축키를 더하면 여기에도 적어요 |
 | 검색 화면 바꾸기 | `server/search.go`. 찾는 방법은 `history/history.go`의 `Find`, `Sessions` |
-| Claude에게서 받는 소식 바꾸기 | `claude/claude.go`의 `Install`, `parse`, `server/app.go`의 `saveClaude` |
+| Claude에게서 받는 소식 바꾸기 | `claude/claude.go`의 `Install`, `parse`, `server/app.go`의 `hearClaude`, `saveClaude` |
 | 저장하지 않을 때를 바꾸기 | `pane/pane.go`의 `SetPrivate`, `pane/record.go`의 `mark`, `server/app.go`의 `saveClaude` |
 | 저장하는 내용 바꾸기 | `history/history.go`, 표의 구조는 `history/schema.go` |
 | 화면 담당과 서버가 새로운 것을 주고받기 | `message/message.go`의 `Request`, `Reply` |

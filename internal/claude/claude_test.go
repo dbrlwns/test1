@@ -77,7 +77,7 @@ func TestHookReachesServer(t *testing.T) {
 		received <- r.Claude
 	}()
 	run(t, command, `{"hook_event_name":"Stop","session_id":"talk","prompt_id":"p","cwd":"/work","last_assistant_message":"답\n변"}`)
-	want := message.Claude{Pane: "pane", Answered: true, Conversation: "talk", Prompt: "p", Directory: "/work", Text: "답\n변"}
+	want := message.Claude{Pane: "pane", Event: message.Answered, Conversation: "talk", Prompt: "p", Directory: "/work", Text: "답\n변"}
 	if got := <-received; got == nil || *got != want {
 		t.Errorf("서버가 받은 소식이 %+v, 기대한 값 %+v", got, want)
 	}
@@ -92,5 +92,20 @@ func TestHookNeverDisturbsClaude(t *testing.T) {
 	log, err := os.ReadFile(filepath.Join(dir, "server.log"))
 	if err != nil || strings.Count(string(log), "저장하지 못했어요") != 3 {
 		t.Errorf("실패한 이유 세 개가 남아야 하는데 %q(오류 %v)", log, err)
+	}
+}
+
+// 허락을 기다리거나 오류로 멈췄다는 소식에는 질문 번호가 없어도 된다. 저장하지 않기 때문이다.
+func TestParse(t *testing.T) {
+	for input, want := range map[string]message.Event{
+		`{"hook_event_name":"PermissionRequest","tool_name":"Bash"}`:                            message.Waiting,
+		`{"hook_event_name":"StopFailure","error":"rate_limit","last_assistant_message":"..."}`: message.Failed,
+	} {
+		if news, err := parse(strings.NewReader(input)); err != nil || news.Event != want || news.Text != "" {
+			t.Errorf("%s를 읽은 결과가 %+v(오류 %v)", input, news, err)
+		}
+	}
+	if _, err := parse(strings.NewReader(`{"hook_event_name":"Stop"}`)); err == nil {
+		t.Error("저장할 소식에 질문 번호가 없으면 받지 않아야 한다")
 	}
 }

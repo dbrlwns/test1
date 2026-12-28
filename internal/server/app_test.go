@@ -28,7 +28,7 @@ func TestMain(m *testing.M) {
 	os.Exit(m.Run())
 }
 
-// startApp은 칸 두 개로 시작한다. 빨리 뜨는 /bin/sh를 쓰고, 기록은 임시 폴더에 둔다.
+// startApp은 칸이 좌우로 두 개인 탭 하나로 시작하고, 왼쪽 칸을 고른다. 빨리 뜨는 /bin/sh를 쓰고, 기록은 임시 폴더에 둔다.
 func startApp(t *testing.T, cols int) *app {
 	t.Helper()
 	return startShell(t, "/bin/sh", cols)
@@ -41,6 +41,15 @@ func startShell(t *testing.T, shell string, cols int) *app {
 
 func startIn(t *testing.T, dir, shell string, cols int) *app {
 	t.Helper()
+	a := startOne(t, dir, shell, cols)
+	a.addPane()
+	a.moveFocus(-1)
+	return a
+}
+
+// startOne은 처음 켰을 때처럼 칸 하나로 시작한다.
+func startOne(t *testing.T, dir, shell string, cols int) *app {
+	t.Helper()
 	t.Setenv("SHELL", shell)
 	a, err := newApp(dir, cols, 24)
 	if err != nil {
@@ -48,8 +57,10 @@ func startIn(t *testing.T, dir, shell string, cols int) *app {
 	}
 	t.Cleanup(func() { // 임시 폴더를 지우기 전에, 거기에 기록하는 칸을 모두 닫는다.
 		a.mu.Lock()
-		for _, p := range a.panes {
-			p.Hangup()
+		for _, tab := range a.tabs {
+			for _, p := range tab.panes {
+				p.Hangup()
+			}
 		}
 		a.mu.Unlock()
 		<-a.done
@@ -81,9 +92,24 @@ func startZshIn(t *testing.T, dir string) *app {
 }
 
 func paneCount(a *app) int {
+	count, _ := selected(a)
+	return count
+}
+
+// selected는 보고 있는 탭의 칸 수와 선택된 칸이다.
+func selected(a *app) (count, focus int) {
 	a.mu.Lock()
 	defer a.mu.Unlock()
-	return len(a.panes)
+	if a.active == nil {
+		return 0, 0
+	}
+	return len(a.active.panes), a.active.focus
+}
+
+func tabCount(a *app) int {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	return len(a.tabs)
 }
 
 func waitFor(t *testing.T, what string, ok func() bool) {
@@ -102,9 +128,7 @@ func expect(t *testing.T, a *app, count, focus int) {
 	t.Helper()
 	var gotCount, gotFocus int
 	for range 500 {
-		a.mu.Lock()
-		gotCount, gotFocus = len(a.panes), a.focus
-		a.mu.Unlock()
+		gotCount, gotFocus = selected(a)
 		if gotCount == count && gotFocus == focus {
 			return
 		}
@@ -114,51 +138,53 @@ func expect(t *testing.T, a *app, count, focus int) {
 }
 
 func TestAddPane(t *testing.T) {
-	a := startApp(t, 80)
-	left, right := a.panes[0], a.panes[1]
-
+	a := startOne(t, t.TempDir(), "/bin/sh", 81)
+	expect(t, a, 1, 0)
+	expectWidths(t, a, "처음에는 칸 하나", 81)
+	first := a.active.panes[0]
 	a.addPane()
-	expect(t, a, 3, 1)
-	if a.panes[0] != left || a.panes[2] != right {
-		t.Error("새 칸은 선택된 칸의 바로 오른쪽에 생겨야 한다")
+	expect(t, a, 2, 1)
+	expectWidths(t, a, "나눈 뒤", 40, 40)
+	a.addPane()
+	expect(t, a, 2, 1)
+	if !strings.Contains(a.notice, "2개까지") {
+		t.Errorf("칸을 더 만들 수 없는 이유를 알려 줘야 하는데 %q", a.notice)
 	}
 
 	a.send([]byte("exit\r"))
-	expect(t, a, 2, 0) // 새 칸을 닫으면 원래 있던 칸으로 돌아온다
+	expect(t, a, 1, 0) // 새 칸을 닫으면 원래 있던 칸으로 돌아온다
+	if a.active.panes[0] != first {
+		t.Error("선택된 칸이 아니라 다른 칸이 닫혔다")
+	}
+	expectWidths(t, a, "닫은 뒤", 81)
 }
 
 func TestAddPaneNeedsRoom(t *testing.T) {
-	enough := 3*minPaneWidth + 2 // 칸 세 개와 구분선 두 개
-
-	t.Run("딱 맞는 너비", func(t *testing.T) {
-		a := startApp(t, enough)
-		a.addPane()
-		expect(t, a, 3, 1)
-	})
-	t.Run("한 글자 모자란 너비", func(t *testing.T) {
-		a := startApp(t, enough-1)
-		a.addPane()
-		expect(t, a, 2, 0)
-		if a.notice == "" {
-			t.Error("왜 만들지 못했는지 알려 줘야 한다")
-		}
-		keys := keyboard{app: a}
-		keys.press([]byte("x"))
-		if a.notice != "" {
-			t.Error("다음 키를 누르면 알림이 사라져야 한다")
-		}
-	})
+	enough := 2*minPaneWidth + 1 // 칸 두 개와 구분선
+	a := startOne(t, t.TempDir(), "/bin/sh", enough-1)
+	a.addPane()
+	expect(t, a, 1, 0)
+	if a.notice == "" {
+		t.Error("왜 만들지 못했는지 알려 줘야 한다")
+	}
+	keys := keyboard{app: a}
+	keys.press([]byte("x"))
+	if a.notice != "" {
+		t.Error("다음 키를 누르면 알림이 사라져야 한다")
+	}
+	a.resize(enough, 24)
+	a.addPane()
+	expect(t, a, 2, 1)
 }
 
 func TestClosePane(t *testing.T) {
 	for _, key := range []string{"w", "W", "ㅈ", "ㅉ", "\x17"} {
 		a := startApp(t, 80)
-		left, right := a.panes[0], a.panes[1]
-		a.addPane() // 가운데에 생기고, 선택된다
+		right := a.active.panes[1]
 		keys := keyboard{app: a}
 		keys.press([]byte(commandKey + key))
-		expect(t, a, 2, 0)
-		if a.panes[0] != left || a.panes[1] != right {
+		expect(t, a, 1, 0)
+		if a.active.panes[0] != right {
 			t.Errorf("%q를 눌렀을 때 선택된 칸이 아니라 다른 칸이 닫혔다", key)
 		}
 	}
@@ -171,7 +197,7 @@ func TestCloseStubbornShell(t *testing.T) {
 	waitFor(t, "셸이 신호를 무시할 준비를 마쳐야 한다", func() bool {
 		a.mu.Lock()
 		defer a.mu.Unlock()
-		return strings.Contains(a.panes[0].Screen.Render(), "42ok")
+		return strings.Contains(a.active.panes[0].Screen.Render(), "42ok")
 	})
 	a.closePane(nil)
 	expect(t, a, 1, 0)
@@ -184,7 +210,7 @@ func TestCloseRunningPane(t *testing.T) {
 	running := func() bool {
 		a.mu.Lock()
 		defer a.mu.Unlock()
-		return a.panes[0].Running()
+		return a.active.panes[0].Running()
 	}
 	waitFor(t, "명령이 실행 중이어야 한다", running)
 
@@ -193,7 +219,7 @@ func TestCloseRunningPane(t *testing.T) {
 	asks := func(when string) {
 		t.Helper()
 		keys.press(closeKeys)
-		if keys.asked != a.panes[0] || a.notice == "" {
+		if keys.asked != a.active.panes[0] || a.notice == "" {
 			t.Fatalf("%s: 실행 중인 명령이 있으면 닫기 전에 물어봐야 한다", when)
 		}
 	}
@@ -215,6 +241,7 @@ func TestAddPaneAfterLastOneCloses(t *testing.T) {
 	expect(t, a, 0, 0)
 
 	a.addPane()
+	a.addTab()
 	expect(t, a, 0, 0)
 }
 
@@ -223,14 +250,30 @@ func TestAddPaneAfterLastOneCloses(t *testing.T) {
 // macOS의 /bin/sh(bash 3.2)는 크기가 쉴 새 없이 바뀌면 가끔 강제로 종료돼서, 닫지 않은 칸까지 닫힌다. 그래서 zsh로 한다.
 func TestResizeWhileClosing(t *testing.T) {
 	a := startZsh(t)
-	for range 10 {
-		a.addPane()
+	for i := range 10 {
+		if i%2 == 0 {
+			a.addTab()
+		} else { // 두 칸짜리 탭에서 하나를 닫는 경우
+			a.addTab()
+			a.addPane()
+		}
+		tab, before := a.active, paneCount(a)
 		a.send([]byte("exit\r"))
-		for i := 0; i < 5000 && paneCount(a) > 2; i++ {
+		for i := 0; i < 5000 && a.activeCount(tab) == before; i++ {
 			a.resize(80+30*(i%2), 24) // 모든 칸의 너비가 매번 바뀐다
 		}
+		if before == 2 {
+			a.send([]byte("exit\r"))
+		}
+		waitFor(t, "새 탭이 닫혀야 한다", func() bool { return tabCount(a) == 1 })
 		expect(t, a, 2, 0)
 	}
+}
+
+func (a *app) activeCount(t *tab) int {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	return len(t.panes)
 }
 
 // Ctrl+B를 누르면 다음에 누를 키를 알려 준다. 아무 반응이 없으면 키가 먹었는지 알 수 없다.
@@ -277,12 +320,17 @@ func TestNoticeLeavesNothing(t *testing.T) {
 
 // 한글 입력 상태에서 누른 키와 Ctrl을 떼지 않고 누른 키도 같은 일을 해야 한다.
 func TestCommandKeys(t *testing.T) {
-	moved := func(a *app) bool { return a.focus == 1 && paneCount(a) == 2 }
-	added := func(a *app) bool { return paneCount(a) == 3 }
+	moved := func(a *app) bool { return a.active.focus == 1 && paneCount(a) == 2 }
+	added := func(a *app) bool { return strings.Contains(a.notice, "2개까지") } // 이미 둘이라 거절한다
+	opened := func(a *app) bool { return tabCount(a) == 2 }
+	turned := func(a *app) bool { return a.active.stacked }
 	left := func(a *app) bool { return len(a.leave) == 1 }
 	secret := func(a *app) bool { return strings.Contains(a.notice, "원래 기록하지 않아요") } // sh에서는 켤 것이 없다
 	for key, worked := range map[string]func(*app) bool{
-		"\x1b[C": moved, "\x1bOC": moved, "\x1b[1;5C": moved,
+		"\x1b[C": moved, "\x1bOC": moved, "\x1b[1;5C": moved, "\x1b[B": moved,
+		"t": opened, "T": opened, "ㅅ": opened, "ㅆ": opened, "\x14": opened,
+		"s": turned, "S": turned, "ㄴ": turned, "\x13": turned,
+		"9": func(a *app) bool { return strings.Contains(a.notice, "9번 탭은 없어요") },
 		"n": added, "N": added, "ㅜ": added, "\x0e": added,
 		"/": (*app).covered, "\x1f": (*app).covered,
 		"p": secret, "P": secret, "ㅔ": secret, "ㅖ": secret, "\x10": secret,
@@ -301,10 +349,10 @@ func TestCommandKeys(t *testing.T) {
 }
 
 func TestSplitNarrowWindow(t *testing.T) {
-	got := split(3, equalShares(5))
-	want := []int{1, 1, 1, 1, 1}
-	if !slices.Equal(got, want) {
-		t.Errorf("split(3, 똑같은 몫 5개) = %v, 기대한 값 %v", got, want)
+	for length := range 4 {
+		if first, second := split(length, 0.9); first != 1 || second != 1 {
+			t.Errorf("길이 %d를 %d와 %d로 나눴다. 아무리 짧아도 한 글자씩은 있어야 한다", length, first, second)
+		}
 	}
 }
 
@@ -312,7 +360,7 @@ func paneWidths(a *app) []int {
 	a.mu.Lock()
 	defer a.mu.Unlock()
 	var widths []int
-	for _, p := range a.panes {
+	for _, p := range a.active.panes {
 		widths = append(widths, p.Screen.Width())
 	}
 	return widths
@@ -367,11 +415,6 @@ func TestResizeLimits(t *testing.T) {
 	}
 	keys.press([]byte(strings.Repeat("\x1b[D", 50)))
 	expectWidths(t, a, "끝까지 좁힘", minPaneWidth, 80-minPaneWidth)
-
-	// 좁혀 둔 칸이 있어도 창에 자리가 있으면 새 칸을 만들 수 있어야 한다.
-	keys.press([]byte("\r"))
-	a.addPane()
-	expectWidths(t, a, "좁혀 둔 채로 새 칸", 26, 27, 26)
 }
 
 // 끝내는 것을 잊고 바로 명령을 입력해도 첫 글자가 사라지면 안 된다.
@@ -385,7 +428,7 @@ func TestTypingEndsResize(t *testing.T) {
 	waitFor(t, "입력한 명령이 그대로 실행돼야 한다", func() bool {
 		a.mu.Lock()
 		defer a.mu.Unlock()
-		return strings.Contains(a.panes[0].Screen.Render(), "42ok")
+		return strings.Contains(a.active.panes[0].Screen.Render(), "42ok")
 	})
 }
 
@@ -442,7 +485,7 @@ func TestRecordInterrupted(t *testing.T) {
 	waitFor(t, "출력이 화면에 나와야 한다", func() bool {
 		a.mu.Lock()
 		defer a.mu.Unlock()
-		return strings.Contains(a.panes[0].Screen.Render(), "\nbefore")
+		return strings.Contains(a.active.panes[0].Screen.Render(), "\nbefore")
 	})
 	keys := keyboard{app: a}
 	keys.press([]byte(commandKey + "w" + commandKey + "w"))
@@ -577,7 +620,7 @@ func TestSecretCommands(t *testing.T) {
 		return func() bool {
 			a.mu.Lock()
 			defer a.mu.Unlock()
-			return strings.Contains(a.panes[0].Screen.Render(), "\n"+text)
+			return strings.Contains(a.active.panes[0].Screen.Render(), "\n"+text)
 		}
 	}
 	a.send([]byte("echo before; read; echo after\r"))
@@ -827,14 +870,14 @@ func TestStartWithoutHistory(t *testing.T) {
 	waitFor(t, "셸이 평소처럼 돌아야 한다", func() bool {
 		a.mu.Lock()
 		defer a.mu.Unlock()
-		return strings.Contains(a.panes[0].Screen.Render(), "42ok") && a.panes[0].Running()
+		return strings.Contains(a.active.panes[0].Screen.Render(), "42ok") && a.active.panes[0].Running()
 	})
 	keys := keyboard{app: a}
 	keys.press([]byte(commandKey + "w"))
 	if keys.asked == nil {
 		t.Error("실행 중인 명령이 있으면 닫기 전에 물어봐야 한다")
 	}
-	a.saveClaude(&message.Claude{Text: "질문"}) // 탈이 없어야 한다
+	a.hearClaude(&message.Claude{Text: "질문"}) // 탈이 없어야 한다
 
 	keys.press([]byte(commandKey + "/"))
 	for _, key := range []string{"", "\t", "\t", "\t", "x", "\r", "\x04", "\x13", "\x1b[B"} {
@@ -871,7 +914,7 @@ func TestSaveProblem(t *testing.T) {
 		a.mu.Lock()
 		defer a.mu.Unlock()
 		a.setProblem(err)
-		return a.label(a.focus)
+		return a.label(a.active.focus)
 	}
 	if label := set(errors.New("디스크가 가득 찼다")); !strings.Contains(label, "기록 저장 실패") {
 		t.Errorf("아랫줄에 저장하지 못한다고 나와야 하는데 %q", label)
@@ -909,7 +952,7 @@ func fakeClipboard(t *testing.T) (copied func() string) {
 func TestScrollAndCopy(t *testing.T) {
 	a := startApp(t, 80)
 	copied := fakeClipboard(t)
-	left, right := a.panes[0], a.panes[1]
+	left, right := a.active.panes[0], a.active.panes[1]
 	a.mu.Lock()
 	for i := range 60 {
 		left.Update([]byte(fmt.Sprintf("줄 %d\r\n", i)))
@@ -985,7 +1028,7 @@ func TestScrollAndCopy(t *testing.T) {
 func TestScrollFullScreenProgram(t *testing.T) {
 	a := startApp(t, 80)
 	a.mu.Lock()
-	a.panes[0].Update([]byte("\x1b[?1049h"))
+	a.active.panes[0].Update([]byte("\x1b[?1049h"))
 	a.mu.Unlock()
 	keys := keyboard{app: a}
 	keys.press([]byte(commandKey + "u"))

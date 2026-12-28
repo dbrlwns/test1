@@ -27,8 +27,8 @@ type Pane struct {
 	Screen *cvt.Emulator      // 화면 표
 	Modes  map[ansi.Mode]bool // 칸 안의 프로그램이 켜 둔 터미널 설정
 	Key    string             // 칸마다 다른 값. 칸 안의 Claude가 어느 칸에 있는지 알려 줄 때 쓴다.
-	X      int                // 창에서 이 칸이 시작되는 열
-	Share  float64            // 창 너비를 나눠 가질 때 이 칸의 몫. 다른 칸의 몫과 견준 비율로만 쓴다.
+	X, Y   int                // 창에서 이 칸이 시작되는 열과 줄
+	Alert  string             // 이 칸의 Claude에게 생긴 일. 탭 줄에 붙일 표시고, 없으면 비어 있다.
 	// Session은 이 칸의 기록에 적는 세션 번호다. 저장한 쪽이 채우고, 아직 저장하지 못했으면 0이다.
 	Session int64
 	Scroll  *Scroll // 위로 올려 보는 화면. 올려 보지 않으면 nil
@@ -44,9 +44,12 @@ type Hooks struct {
 	Claude string // claude.Install이 알려 준 설정 파일. 비어 있으면 Claude와 나눈 대화를 기록하지 않는다.
 }
 
-// New는 셸을 하나 띄워 칸을 만든다. 몫(Share)은 만든 쪽이 정한다.
-func New(width, height int, hooks Hooks) (*Pane, error) {
+// New는 directory에서 셸을 하나 띄워 칸을 만든다. 그사이 지워진 폴더면 서버가 켜진 폴더에서 띄운다.
+func New(width, height int, directory string, hooks Hooks) (*Pane, error) {
 	shell := exec.Command(shellPath())
+	if info, err := os.Stat(directory); err == nil && info.IsDir() {
+		shell.Dir = directory
+	}
 	screen := cvt.NewEmulator(width, height)
 	// 셸의 대화 상대는 진짜 터미널이 아니라 화면 표다. 그래서 화면 표가 이해하는 종류를 알려 준다.
 	shell.Env = append(os.Environ(), "TERM=xterm-256color", "TERM_PROGRAM=exgo", message.InsideKey+"=1")
@@ -109,6 +112,14 @@ func (p *Pane) Records() bool { return p.recorder != nil }
 // Running은 이 칸에서 명령이 실행 중인지 알려 준다. 기록하지 않는 명령(zsh가 아니거나 빈칸으로 시작한 명령)은 알 수 없다.
 func (p *Pane) Running() bool { return p.recorder != nil && p.recorder.running != nil }
 
+// Command는 실행 중인 명령이다. 없거나 알 수 없으면 비어 있다.
+func (p *Pane) Command() string {
+	if !p.Running() {
+		return ""
+	}
+	return p.recorder.running.Text
+}
+
 // Private은 이 칸이 시크릿 모드인지 알려 준다.
 func (p *Pane) Private() bool { return p.recorder != nil && p.recorder.private }
 
@@ -124,9 +135,9 @@ func (p *Pane) SetPrivate(on bool) {
 	p.recorder.private = on
 }
 
-// Place는 칸을 창의 x열에 놓고 크기를 맞춘다.
-func (p *Pane) Place(x, width, height int) {
-	p.X = x
+// Place는 칸을 창의 x열 y줄에 놓고 크기를 맞춘다.
+func (p *Pane) Place(x, y, width, height int) {
+	p.X, p.Y = x, y
 	if width == p.Screen.Width() && height == p.Screen.Height() {
 		return
 	}

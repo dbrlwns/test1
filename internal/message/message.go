@@ -30,10 +30,20 @@ type Request struct {
 	Claude     *Claude // 훅만 채운다
 }
 
-// Claude는 칸에서 켠 Claude에게 질문했거나, 답변이 끝났다는 소식이다.
+// Event는 칸에서 켠 Claude에게 생긴 일이다.
+type Event int
+
+const (
+	Asked    Event = iota // 질문을 받았다. Text가 질문이다.
+	Answered              // 답변이 끝났다. Text가 답변이다.
+	Waiting               // 허락이나 고른 답을 기다린다
+	Failed                // 오류가 나서 답변을 멈췄다
+)
+
+// Claude는 칸에서 켠 Claude가 보내는 소식이다.
 type Claude struct {
 	Pane         string // PaneKey의 값
-	Answered     bool   // 참이면 Text가 답변이고, 거짓이면 질문이다
+	Event        Event
 	Conversation string // Claude가 정한 대화 번호
 	Prompt       string // Claude가 정한 질문 번호
 	Directory    string

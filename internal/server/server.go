@@ -2,7 +2,8 @@
 // 칸들을 한 화면으로 합쳐서 돌려보낸다.
 //
 //	server.go  화면 담당의 접속을 받고 그림을 보낸다
-//	app.go     키 입력을 칸에 나눠 주고, 칸들을 한 화면으로 합쳐 그린다
+//	app.go     키 입력을 칸에 나눠 주고, 보고 있는 탭의 칸들을 한 화면으로 합쳐 그린다
+//	tab.go     탭과 칸을 만들고, 없애고, 제자리에 놓는다
 //	search.go  검색 화면
 //	help.go    단축키 화면
 package server
@@ -102,7 +103,7 @@ func listen(client *message.Link, a *app, joined, left chan<- *message.Link) {
 			break // 창이 닫혔거나 연결을 끊었다
 		}
 		if r.Claude != nil {
-			a.saveClaude(r.Claude)
+			a.hearClaude(r.Claude)
 			client.Send(message.Reply{}, clientTimeout)
 			continue
 		}
