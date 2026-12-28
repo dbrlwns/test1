@@ -1,6 +1,6 @@
 # exGo
 
-창을 닫아도 작업이 계속되는 다중 터미널이에요. 창 하나를 여러 칸으로 나눠 쓰고, 지금까지 실행한 명령과 출력을 찾아볼 수 있어요.
+창을 닫아도 작업이 계속되는 다중 터미널이에요. 창 하나를 여러 칸으로 나눠 쓰고, 지금까지 실행한 명령과 출력, Claude와 나눈 대화를 찾아볼 수 있어요.
 
 ```bash
 cd ~/Desktop/exGo && go run .
@@ -40,8 +40,13 @@ exGo/
     │   ├── pane.go          칸 하나. 셸과 그 화면 표
     │   ├── record.go        명령이 언제 시작하고 끝났는지 알아내요
     │   └── hooks.zsh        셸이 시작과 끝을 알려 주게 하는 스크립트
+    ├── claude/
+    │   ├── claude.go        칸에서 켠 Claude와 나눈 대화를 서버에 알려요
+    │   └── claude_test.go   claude 폴더의 테스트
     ├── history/
-    │   └── history.go       명령 기록을 SQLite에 저장하고 찾아요
+    │   ├── history.go       세션, 명령, 대화를 SQLite에 저장하고 찾아요
+    │   ├── history_test.go  history 폴더의 테스트
+    │   └── schema.go        기록 표의 구조. 옛 파일을 새 구조로 바꿔요
     └── message/
         └── message.go       화면 담당과 서버가 주고받는 내용
 ```
@@ -56,8 +61,10 @@ exGo/
 
 ```
 main ─┬─→ client ───→ message
+      ├─→ claude ───→ message
       │
       └─→ server ─┬─→ message
+                  ├─→ claude ───→ message
                   ├─→ history
                   └─→ pane ─┬─→ history
                             └─→ message
@@ -75,7 +82,7 @@ main ─┬─→ client ───→ message
 | 2 | `server`의 `listen`, `press` | Ctrl+B 단축키면 여기서 처리하고, 아니면 선택된 칸에 넘겨요 |
 | 3 | `pane`의 `Write` | 셸에 넣어요 |
 | 4 | `server`의 `watch` | 셸의 출력을 `Read`로 읽고, `Update`로 화면 표에 적어요 |
-| 5 | `history`의 `Save` | 끝난 명령이 있으면 저장해요 |
+| 5 | `history`의 `Save` | 시작했거나 끝난 명령이 있으면 저장해요 |
 | 6 | `server`의 `serve`, `frame` | 칸들을 한 화면으로 합쳐 `message.Reply`에 담아 보내요 |
 | 7 | `client`의 `show` | 받은 그림을 내 터미널에 써요 |
 
@@ -97,7 +104,7 @@ Ctrl+B 다음에 `W`를 누르면 이렇게 움직여요.
 
 1. `command`가 `closePane`을 불러요. 명령이 실행 중이면 닫지 않고 맨 아랫줄에 알려 줘요. 이때는 Ctrl+B `W`를 한 번 더 눌러야 닫혀요.
 2. `pane`의 `Hangup`이 셸에 "터미널이 닫혔다"는 신호를 보내요. 터미널 창을 그냥 닫았을 때 셸이 받는 신호와 같아요. 셸은 실행 중이던 명령과 함께 끝나요.
-3. 그 칸의 출력을 읽던 `watch`가 셸이 끝난 것을 알고 `remove`를 불러요.
+3. 그 칸의 출력을 읽던 `watch`가 셸이 끝난 것을 알고, 끝나지 않은 명령과 세션의 끝을 저장한 뒤 `remove`를 불러요.
 4. `remove`가 칸을 빼고, `layout`이 남은 칸을 넓혀요. 선택은 왼쪽 칸으로 가니까, 새 칸을 만들기 전에 있던 칸으로 돌아와요.
 
 `exit`를 입력하면 셸이 스스로 끝나고, 그 뒤는 3번부터 똑같아요.
@@ -114,6 +121,37 @@ Ctrl+B 다음에 `R`을 누르면 방향키가 셸로 가지 않고 크기를 �
 
 Enter나 Esc를 누르면 끝나요. 다른 키를 누르면 조절이 끝나고, 그 키는 셸로 들어가요.
 
+## 기록이 저장되는 과정
+
+칸 하나가 열려서 닫힐 때까지가 세션 하나예요. 명령마다 세션 번호를 함께 적어서, 어느 칸에서 실행했는지 알 수 있어요.
+
+1. 칸이 열리면 `watch`가 `SaveSession`으로 세션을 저장해요.
+2. 명령을 시작하면 `Save`로 바로 저장해요. 이때는 검색 화면에 "실행 중"으로 나와요.
+3. 명령이 끝나면 같은 기록에 종료 코드와 출력을 채워요. 끝나기 전에 칸을 닫으면 그때까지의 출력을 적고, "중단됨"으로 보여 줘요.
+4. 칸이 닫히면 세션이 끝난 시각을 적어요.
+
+서버가 갑자기 꺼지면 3번과 4번을 하지 못해요. 다음에 서버가 켜질 때 `CloseLeftovers`가 "중단됨"으로 정리해요.
+
+세션이 없던 때의 기록 파일은 처음 열 때 새 구조로 바꿔요. 바꾸기 전의 파일은 같은 폴더에 `history-v0.db`로 남겨 둬요. 옛 명령은 어느 칸에서 실행했는지 알 수 없어서 세션 번호가 비어 있어요.
+
+## Claude와 나눈 대화가 저장되는 과정
+
+Claude Code에는 정해진 순간에 다른 프로그램을 불러 주는 "훅"이 있어요. exGo는 질문을 보냈을 때와 답변이 끝났을 때 두 가지를 받아요.
+
+1. 서버가 켜질 때 `claude`의 `Install`이 기록 폴더에 훅 설정(`claude.json`)과 훅이 부를 프로그램(`exgo-hook`)을 놓아요. `exgo-hook`은 exGo를 복사한 거예요.
+2. 칸에서 `claude`를 입력하면 `hooks.zsh`가 이 설정을 더해서 실행해요. 내 Claude 설정 파일은 고치지 않아요.
+3. 질문하거나 답변이 끝나면 Claude Code가 `exgo-hook`을 부르고, `Hook`이 그 내용을 서버에 보내요.
+4. 서버의 `saveClaude`가 어느 칸에서 왔는지 찾아서, 그 칸의 세션으로 저장해요.
+
+이런 대화는 저장하지 않아요.
+
+- zsh가 아닌 셸에서 켠 Claude
+- 빈칸을 먼저 치고 ` claude`로 켠 Claude
+- `--settings`를 직접 넘긴 Claude. Claude Code가 설정을 하나만 받아서, 내가 넘긴 것을 따라요.
+- `/Users/…/claude`처럼 경로로 켰거나, 다른 스크립트가 켠 Claude
+
+답변은 마지막에 정리한 글만 저장해요. 도중에 쓴 글과 도구를 쓴 내용은 저장하지 않아요. 저장하지 못한 이유는 기록 폴더의 `server.log`에 남아요.
+
 ## 새 기능은 어디에 넣나
 
 | 하고 싶은 일 | 볼 곳 |
@@ -124,7 +162,8 @@ Enter나 Esc를 누르면 끝나요. 다른 키를 누르면 조절이 끝나고
 | 칸의 크기 조절 바꾸기 | `server/app.go`의 `resizeKey`, `widen`, `equalize` |
 | 안내 줄의 글자 바꾸기 | `server/app.go`의 `label`, `commandGuide`, `resizeGuide` |
 | 검색 화면 바꾸기 | `server/search.go` |
-| 저장하는 내용 바꾸기 | `history/history.go` |
+| Claude에게서 받는 소식 바꾸기 | `claude/claude.go`의 `Install`, `parse`, `server/app.go`의 `saveClaude` |
+| 저장하는 내용 바꾸기 | `history/history.go`, 표의 구조는 `history/schema.go` |
 | 화면 담당과 서버가 새로운 것을 주고받기 | `message/message.go`의 `Request`, `Reply` |
 
 ## 코드를 고친 뒤에는

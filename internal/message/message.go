@@ -16,17 +16,31 @@ import (
 // InsideKey는 칸 안의 프로그램이, 자기가 이 프로그램 안에 있다는 걸 알게 해 주는 환경 변수다.
 const InsideKey = "EXGO"
 
+// PaneKey는 칸 안의 프로그램이, 자기가 어느 칸에 있는지 알게 해 주는 환경 변수다. 값은 칸마다 다르다.
+const PaneKey = "EXGO_PANE"
+
 // SharedModes는 선택된 칸의 프로그램이 켜면 진짜 터미널에도 켜는 설정이다.
 // 그래야 방향키와 붙여넣기가 그 프로그램이 기대하는 모양으로 들어온다.
 var SharedModes = []ansi.Mode{ansi.ModeCursorKeys, ansi.ModeBracketedPaste}
 
-// Request는 화면 담당이 서버에 보내는 것이다.
+// Request는 화면 담당이나 Claude의 훅이 서버에 보내는 것이다.
 type Request struct {
 	Keys       []byte
-	Cols, Rows int // 창 크기를 알릴 때만 0이 아니다
+	Cols, Rows int     // 창 크기를 알릴 때만 0이 아니다
+	Claude     *Claude // 훅만 채운다
 }
 
-// Reply는 서버가 화면 담당에 보내는 것이다.
+// Claude는 칸에서 켠 Claude에게 질문했거나, 답변이 끝났다는 소식이다.
+type Claude struct {
+	Pane         string // PaneKey의 값
+	Answered     bool   // 참이면 Text가 답변이고, 거짓이면 질문이다
+	Conversation string // Claude가 정한 대화 번호
+	Prompt       string // Claude가 정한 질문 번호
+	Directory    string
+	Text         string
+}
+
+// Reply는 서버가 보내는 것이다. 훅에는 저장을 마쳤다는 뜻으로 빈 Reply를 보낸다.
 type Reply struct {
 	Draw    []byte
 	Goodbye string // 비어 있지 않으면 연결을 끝낸다는 뜻이고, 사용자에게 보여 줄 말이다

@@ -1,6 +1,7 @@
 package server
 
 import (
+	"net"
 	"os"
 	"path/filepath"
 	"slices"
@@ -9,7 +10,20 @@ import (
 	"time"
 
 	"charm.land/cvt"
+
+	"exgo/internal/claude"
+	"exgo/internal/history"
+	"exgo/internal/message"
 )
+
+// 서버는 자기 실행 파일의 사본을 Claude의 훅으로 쓴다. 테스트에서는 이 테스트 파일이 그 사본이 된다.
+func TestMain(m *testing.M) {
+	if len(os.Args) == 3 && os.Args[1] == "hook" {
+		claude.Hook(os.Args[2], os.Stdin)
+		return
+	}
+	os.Exit(m.Run())
+}
 
 // startApp은 칸 두 개로 시작한다. 빨리 뜨는 /bin/sh를 쓰고, 기록은 임시 폴더에 둔다.
 func startApp(t *testing.T, cols int) *app {
@@ -19,12 +33,46 @@ func startApp(t *testing.T, cols int) *app {
 
 func startShell(t *testing.T, shell string, cols int) *app {
 	t.Helper()
+	return startIn(t, t.TempDir(), shell, cols)
+}
+
+func startIn(t *testing.T, dir, shell string, cols int) *app {
+	t.Helper()
 	t.Setenv("SHELL", shell)
-	a, err := newApp(t.TempDir(), cols, 24)
+	a, err := newApp(dir, cols, 24)
 	if err != nil {
 		t.Fatal(err)
 	}
+	t.Cleanup(func() { // 임시 폴더를 지우기 전에, 거기에 기록하는 칸을 모두 닫는다.
+		a.mu.Lock()
+		for _, p := range a.panes {
+			p.Hangup()
+		}
+		a.mu.Unlock()
+		<-a.done
+		a.history.Close()
+	})
 	return a
+}
+
+// startZsh는 기록이 되는 zsh로 시작한다. 사용자의 zsh 설정은 읽지 않는다.
+func startZsh(t *testing.T) *app {
+	t.Helper()
+	return startZshIn(t, t.TempDir())
+}
+
+func startZshIn(t *testing.T, dir string) *app {
+	t.Helper()
+	if _, err := os.Stat("/bin/zsh"); err != nil {
+		t.Skip("zsh가 없다")
+	}
+	home := t.TempDir()
+	if err := os.WriteFile(filepath.Join(home, ".zshrc"), nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("HOME", home)
+	t.Setenv("ZDOTDIR", home)
+	return startIn(t, dir, "/bin/zsh", 80)
 }
 
 func paneCount(a *app) int {
@@ -126,16 +174,7 @@ func TestCloseStubbornShell(t *testing.T) {
 
 // 명령이 실행 중인 칸은 먼저 물어보고, 한 번 더 눌렀을 때만 닫아야 한다. 실행 중인지는 zsh일 때만 안다.
 func TestCloseRunningPane(t *testing.T) {
-	if _, err := os.Stat("/bin/zsh"); err != nil {
-		t.Skip("zsh가 없다")
-	}
-	home := t.TempDir() // 사용자의 zsh 설정을 읽지 않게 한다
-	if err := os.WriteFile(filepath.Join(home, ".zshrc"), nil, 0o600); err != nil {
-		t.Fatal(err)
-	}
-	t.Setenv("HOME", home)
-	t.Setenv("ZDOTDIR", home)
-	a := startShell(t, "/bin/zsh", 80)
+	a := startZsh(t)
 	a.send([]byte("sleep 100\r"))
 	running := func() bool {
 		a.mu.Lock()
@@ -345,4 +384,157 @@ func TestResizeOnlyPane(t *testing.T) {
 	keys := keyboard{app: a}
 	keys.press([]byte(commandKey + "r\x1b[C"))
 	expectWidths(t, a, "칸 하나", 80)
+}
+
+// recorded는 text라는 명령의 기록을 찾는다. 아직 없으면 ID가 0이다.
+func recorded(t *testing.T, a *app, text string) history.Command {
+	t.Helper()
+	found, err := a.history.Find(text)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, e := range found {
+		if e.Command != nil && e.Command.Text == text {
+			return *e.Command
+		}
+	}
+	return history.Command{}
+}
+
+// 칸마다 세션이 다르고, 한 칸에서 실행한 명령은 세션이 같아야 한다.
+func TestSessions(t *testing.T) {
+	a := startZsh(t)
+	keys := keyboard{app: a}
+	keys.press([]byte("echo first\recho second\r" + commandKey + "\x1b[C" + "echo third\r"))
+	waitFor(t, "세 명령이 모두 저장돼야 한다", func() bool {
+		return recorded(t, a, "echo second").Exited && recorded(t, a, "echo third").Exited
+	})
+	first, second, third := recorded(t, a, "echo first"), recorded(t, a, "echo second"), recorded(t, a, "echo third")
+	if first.SessionID == 0 || first.SessionID != second.SessionID {
+		t.Errorf("같은 칸의 명령인데 세션이 %d와 %d", first.SessionID, second.SessionID)
+	}
+	if third.SessionID == 0 || third.SessionID == first.SessionID {
+		t.Errorf("다른 칸의 명령인데 세션이 %d와 %d", first.SessionID, third.SessionID)
+	}
+}
+
+// 명령은 시작하자마자 저장되고, 끝나기 전에 칸이 닫혀도 그때까지의 출력이 남아야 한다.
+func TestRecordInterrupted(t *testing.T) {
+	a := startZsh(t)
+	const text = "echo before; sleep 100"
+	a.send([]byte(text + "\r"))
+	waitFor(t, "시작한 명령이 실행 중으로 저장돼야 한다", func() bool {
+		c := recorded(t, a, text)
+		return c.ID != 0 && c.Running()
+	})
+	waitFor(t, "출력이 화면에 나와야 한다", func() bool {
+		a.mu.Lock()
+		defer a.mu.Unlock()
+		return strings.Contains(a.panes[0].Screen.Render(), "\nbefore")
+	})
+	keys := keyboard{app: a}
+	keys.press([]byte(commandKey + "w" + commandKey + "w"))
+	expect(t, a, 1, 0)
+
+	c := recorded(t, a, text)
+	if c.Running() || c.Exited {
+		t.Errorf("중단된 명령의 결과가 %q", result(history.Entry{Command: &c}))
+	}
+	if output, err := a.history.Output(c.ID); err != nil || output != "before" {
+		t.Errorf("출력이 %q(오류 %v), 기대한 값 \"before\"", output, err)
+	}
+}
+
+// 칸에서 claude를 켜면 질문과 답변이 그 칸의 세션으로 저장돼야 한다. 진짜 Claude 대신,
+// 받은 설정 파일 옆의 훅을 부르고 받은 인자를 적어 두는 가짜를 쓴다.
+func TestClaude(t *testing.T) {
+	dir, err := os.MkdirTemp("/tmp", "exgo test") // t.TempDir은 소켓 경로로 쓰기에 너무 길다
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { os.RemoveAll(dir) })
+	bin := t.TempDir()
+	calls := filepath.Join(bin, "calls")
+	fake := `#!/bin/sh
+echo "$*" >> "` + calls + `"
+[ "$1" = --settings ] && [ "$2" != mine ] || exit 0
+dir=$(dirname "$2")
+send() { printf '{"hook_event_name":"%s","session_id":"talk","prompt_id":"%s","cwd":"/work","prompt":"질문 %s","last_assistant_message":"배포 %s"}' "$1" "$3" "$3" "$3" | "$dir/exgo-hook" hook "$dir"; }
+send UserPromptSubmit $3 $3
+[ "$4" = stop ] || send Stop $3 $3
+`
+	if err := os.WriteFile(filepath.Join(bin, "claude"), []byte(fake), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("PATH", bin+":"+os.Getenv("PATH"))
+	a := startZshIn(t, dir)
+	listener, err := net.Listen("unix", message.SocketPath(dir))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer listener.Close()
+	go func() {
+		for {
+			conn, err := listener.Accept()
+			if err != nil {
+				return
+			}
+			go listen(message.NewLink(conn), a, nil, nil)
+		}
+	}()
+
+	a.send([]byte("claude one\rclaude two stop\r claude hidden\rclaude --settings mine\recho finished\r"))
+	waitFor(t, "명령이 모두 끝나야 한다", func() bool { return recorded(t, a, "echo finished").Exited })
+
+	found, err := a.history.Find("")
+	if err != nil {
+		t.Fatal(err)
+	}
+	turns := map[string]*history.Turn{}
+	for _, e := range found {
+		if e.Turn != nil {
+			turns[e.Turn.Question] = e.Turn
+		}
+	}
+	one, two := turns["질문 one"], turns["질문 two"]
+	if len(turns) != 2 || one == nil || two == nil {
+		t.Fatalf("저장된 질문이 %v, 기대한 값은 one과 two", turns)
+	}
+	if want := recorded(t, a, "claude one").SessionID; want == 0 || one.SessionID != want {
+		t.Errorf("대화의 세션이 %d, 기대한 값은 claude를 켠 칸의 %d", one.SessionID, want)
+	}
+	if answer, err := a.history.AnswerOf(one.ID); err != nil || answer != "배포 one" || one.AnsweredAt.IsZero() {
+		t.Errorf("답변이 %q(오류 %v), 기대한 값 \"배포 one\"", answer, err)
+	}
+	if !two.AnsweredAt.IsZero() {
+		t.Error("도중에 멈춘 질문은 답변이 없어야 한다")
+	}
+	if found, err := a.history.Find("배포"); err != nil || len(found) != 1 || found[0].Turn == nil {
+		t.Errorf("답변에 든 두 글자 낱말로 대화 하나를 찾아야 하는데 %d개(오류 %v)", len(found), err)
+	}
+
+	// 기록하지 않는 두 경우에는 사용자가 넘긴 인자만 그대로 가야 한다.
+	text, err := os.ReadFile(calls)
+	if err != nil {
+		t.Fatal(err)
+	}
+	lines := strings.Split(strings.TrimSpace(string(text)), "\n")
+	if want := []string{"hidden", "--settings mine"}; !slices.Equal(lines[len(lines)-2:], want) {
+		t.Errorf("기록하지 않는 claude가 받은 인자가 %q, 기대한 값 %q", lines[len(lines)-2:], want)
+	}
+}
+
+// 기록을 시작한다는 말은 처음 접속한 창에 한 번만 보여야 한다.
+func TestGreetOnce(t *testing.T) {
+	a := startApp(t, 80)
+	a.resize(80, 24)
+	a.greet()
+	if a.notice != greeting {
+		t.Errorf("처음 접속했을 때의 알림이 %q, 기대한 값 %q", a.notice, greeting)
+	}
+	a.setNotice("")
+	a.greet()
+	if a.notice != "" {
+		t.Errorf("두 번째에도 알림이 나왔다: %q", a.notice)
+	}
 }

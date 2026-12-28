@@ -21,7 +21,7 @@ import (
 const recordedLines = 2000
 
 //go:embed hooks.zsh
-var hooks []byte
+var zshHooks []byte
 
 // InstallHooks는 zsh가 읽을 표시 스크립트를 dir에 놓고, 그 폴더를 알려 준다.
 func InstallHooks(dir string) (string, error) {
@@ -34,7 +34,7 @@ func InstallHooks(dir string) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	_, err = file.Write(hooks)
+	_, err = file.Write(zshHooks)
 	if err = errors.Join(err, file.Close()); err != nil {
 		os.Remove(file.Name())
 		return "", err
@@ -44,11 +44,12 @@ func InstallHooks(dir string) (string, error) {
 
 // recorder는 셸이 보내는 표시를 보고, 명령이 언제 시작해 무엇을 출력하고 어떻게 끝났는지 알아낸다.
 type recorder struct {
-	screen   *cvt.Emulator
-	secret   string            // 이 칸의 셸만 아는 값. 출력된 글자가 표시를 흉내 내도 속지 않는다.
-	running  *history.Command  // 지금 실행 중인 명령
-	marking  bool              // 바로 다음에 오는 "여기부터 출력" 표시가 우리 셸의 것이다
-	finished []history.Command // 끝났지만 아직 저장하지 않은 명령
+	screen  *cvt.Emulator
+	secret  string             // 이 칸의 셸만 아는 값. 출력된 글자가 표시를 흉내 내도 속지 않는다.
+	running *history.Command   // 지금 실행 중인 명령
+	marking bool               // 바로 다음에 오는 "여기부터 출력" 표시가 우리 셸의 것이다
+	unsaved []*history.Command // 시작했거나 끝나서 저장해야 하는 명령
+	closing *string            // 명령이 실행 중인 칸을 닫을 때, 닫기 직전까지의 출력
 }
 
 func newRecorder(screen *cvt.Emulator) *recorder {
@@ -65,8 +66,8 @@ func newRecorder(screen *cvt.Emulator) *recorder {
 }
 
 // env는 zsh가 표시 스크립트를 먼저 읽게 하는 환경 변수다.
-func (r *recorder) env(hookDir string) []string {
-	env := []string{"ZDOTDIR=" + hookDir, "EXGO_SECRET=" + r.secret}
+func (r *recorder) env(hooks Hooks) []string {
+	env := []string{"ZDOTDIR=" + hooks.Zsh, "EXGO_SECRET=" + r.secret, "EXGO_CLAUDE=" + hooks.Claude}
 	if original, ok := os.LookupEnv("ZDOTDIR"); ok {
 		env = append(env, "EXGO_ZDOTDIR="+original)
 	}
@@ -88,20 +89,35 @@ func (r *recorder) mark(data []byte) bool {
 		directory, err2 := base64.StdEncoding.DecodeString(fields[4])
 		if err1 == nil && err2 == nil {
 			r.running = &history.Command{Text: string(text), Directory: string(directory), StartedAt: time.Now()}
+			r.unsaved = append(r.unsaved, r.running)
 			r.marking = true
 		}
-	case fields[2] == "end" && r.running != nil:
+	case fields[2] == "end" && r.running != nil && r.closing == nil:
 		r.running.ExitCode, _ = strconv.Atoi(fields[3])
-		r.running.Output = r.output()
-		r.finished = append(r.finished, *r.running)
-		r.running = nil
+		r.running.Exited = true
+		r.end()
 	}
 	return true
+}
+
+// end는 실행 중인 명령에 끝난 시각과 지금까지의 출력을 적고, 저장할 목록에 넣는다.
+func (r *recorder) end() {
+	r.running.EndedAt = time.Now()
+	if r.closing != nil {
+		r.running.Output = *r.closing
+	} else {
+		r.running.Output = r.output()
+	}
+	r.unsaved = append(r.unsaved, r.running)
+	r.running = nil
 }
 
 // output은 명령을 입력한 줄 다음부터 커서까지, 화면 표에 남은 글자를 꺼낸다.
 // 화면 표에서 꺼내므로 색 신호나 진행률처럼 덮어쓴 글자는 섞이지 않는다.
 func (r *recorder) output() string {
+	if r.screen.IsAltScreen() {
+		return "" // vim처럼 화면 전체를 쓰는 프로그램이 켜진 채 칸이 닫혔다. 그 화면은 출력이 아니다.
+	}
 	start := -r.screen.ScrollbackLen() // 출력이 너무 길어 표시가 사라졌으면, 남아 있는 맨 위부터
 	if marks := r.screen.Marks(cvt.OutputStart); len(marks) > 0 {
 		start = marks[len(marks)-1] + 1

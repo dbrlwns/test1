@@ -27,7 +27,7 @@ go run .
 for d in . level?; do (cd $d && echo "== $d" && gofmt -l . && go vet ./... && go build -o /dev/null ./...); done
 ```
 
-테스트는 메인 프로젝트의 `internal/server`와 `level0`의 16, 23, 24, 25장에 있고, `level1`~`level4`에는 없다. 전체와 하나만 실행하는 방법이다. 칸을 여닫는 코드는 여러 고루틴이 얽혀 있어서 `-race`로 돌려야 제대로 확인된다.
+테스트는 메인 프로젝트의 `internal/server`, `internal/history`, `internal/claude`와 `level0`의 16, 23, 24, 25장에 있고, `level1`~`level4`에는 없다. 전체와 하나만 실행하는 방법이다. 칸을 여닫는 코드는 여러 고루틴이 얽혀 있어서 `-race`로 돌려야 제대로 확인된다.
 
 ```bash
 go test -race ./...
@@ -80,7 +80,7 @@ cd level0 && go test -run 'TestSplit/세_칸' ./16_testing
 
 이름은 메인 프로젝트를 기준으로 적었다. `level2`~`level4`에도 같은 구조가 있고, 거기서는 모두 `package main` 하나에 소문자 이름으로 들어 있다.
 
-`internal`의 폴더는 한 방향으로만 기댄다. `client`는 `message`만, `server`는 `pane`과 `history`와 `message`를, `pane`은 `history`와 `message`를 쓴다. `message`에는 화면 담당과 서버가 함께 알아야 하는 것(주고받는 내용, 기록 폴더와 소켓의 위치, 둘이 같이 쓰는 상수)만 둔다.
+`internal`의 폴더는 한 방향으로만 기댄다. `client`와 `claude`는 `message`만, `server`는 `pane`과 `history`와 `claude`와 `message`를, `pane`은 `history`와 `message`를 쓴다. `message`에는 화면 담당과 서버가 함께 알아야 하는 것(주고받는 내용, 기록 폴더와 소켓의 위치, 둘이 같이 쓰는 상수)만 둔다.
 
 ### 그리기 (level2부터)
 
@@ -111,7 +111,19 @@ cd level0 && go test -run 'TestSplit/세_칸' ./16_testing
 - 훅은 명령의 시작과 끝을 `OSC 7717`로 알린다. 칸마다 다른 비밀값이 들어 있어, 출력에 섞인 가짜 표시는 `recorder.mark`가 무시한다. 표시의 모양을 바꾸려면 `hooks.zsh`와 `record.go`를 함께 고친다.
 - 출력은 셸이 보낸 글자를 모으지 않고 화면 표에서 꺼낸다. 시작 위치는 `OSC 133;C` 표시인데, `clear`에 지워지지 않도록 일부러 명령을 입력한 줄에 남긴다.
 - `Clean`은 macOS의 풀어 쓴 한글(NFD)을 합친 모양(NFC)으로 바꾼다. 저장할 때와 찾을 때 모두 거쳐야 검색이 된다.
-- 옛 `history.db`를 새 구조로 바꾸는 코드는 없다. 표의 열을 바꾸면 이미 있는 파일과 맞지 않게 된다. `level3`과 `level4`는 파일 하나를 함께 쓴다.
+- `level3`과 `level4`에는 옛 `history.db`를 새 구조로 바꾸는 코드가 없다. 표의 열을 바꾸면 이미 있는 파일과 맞지 않게 된다. 둘은 파일 하나를 함께 쓴다.
+- 메인 프로젝트는 `schema.go`의 `upgrade`가 바꾼다. 표를 고치면 `version`을 올리고, 이미 배포한 번호에서 오는 길을 더한다. 바꾸기 전에 사본을 남기고, 트랜잭션 하나로 바꾼다.
+
+메인 프로젝트에만 있는 것:
+
+- 세션은 칸 하나가 열려서 닫힐 때까지다. `watch`가 만들고 닫는다. 마지막 칸을 빼면 서버가 끝나므로, 저장은 `remove`보다 먼저 한다.
+- 명령은 시작할 때와 끝날 때 두 번 저장한다. `Update`가 같은 `*history.Command`를 두 번 돌려주고, `Save`는 `ID`가 0이면 넣고 아니면 고친다. 잠금을 푼 채 저장하므로 그 내용은 `watch` 고루틴만 만진다. 그래서 `Hangup`은 명령을 고치지 않고 `recorder.closing`에 출력만 떼어 둔다.
+- `exit_code`가 NULL이면 끝을 보지 못한 명령이다. `ended_at`까지 NULL이면 실행 중이고, 있으면 중단된 것이다. 옛 기록은 끝났어도 `ended_at`이 NULL이다.
+- Claude와 나눈 대화는 Claude Code의 훅(`UserPromptSubmit`, `Stop`)으로 받는다. Claude가 별도 화면을 써서 화면 표에서는 꺼낼 수 없다. `hooks.zsh`의 `claude` 함수가 `--settings`로 훅을 더한다. `--settings`는 마지막 것만 적용되므로, 사용자가 직접 넘기면 더하지 않는다.
+- 훅은 실행 파일의 사본(`exgo-hook`)을 부른다. `go run`의 파일은 사라질 수 있고, 서버와 같은 코드여야 하기 때문이다. 훅은 아무것도 출력하지 않고 늘 성공으로 끝나야 한다. `UserPromptSubmit`의 출력은 Claude의 대화에 들어가고, 실패하면 질문이 막힐 수 있다.
+- `internal/server`와 `internal/claude`의 테스트는 `TestMain`이 `hook`을 받아 자기 자신을 훅으로 쓴다. `Install`을 부르는 테스트를 다른 패키지에 만들면 거기에도 `TestMain`이 있어야 한다.
+- 답변을 중단하면 아무 훅도 오지 않는다. 그래서 `answered_at`이 NULL이면 답하는 중인지 중단됐는지 알 수 없다.
+- `CloseLeftovers`는 열린 칸이 없을 때(서버가 켜질 때)만 부른다. 다른 때 부르면 실행 중인 명령까지 중단된 것으로 바뀐다.
 
 ### 서버와 클라이언트 (메인 프로젝트, level4)
 

@@ -88,7 +88,7 @@ func Run(colsText, rowsText string) error {
 	return nil
 }
 
-// listen은 화면 담당 하나가 보내는 창 크기와 키 입력을 받는다.
+// listen은 화면 담당 하나가 보내는 창 크기와 키 입력을 받는다. Claude의 훅이 보내는 소식도 여기로 온다.
 func listen(client *message.Link, a *app, joined, left chan<- *message.Link) {
 	keys := keyboard{app: a}
 	hasJoined := false
@@ -97,10 +97,16 @@ func listen(client *message.Link, a *app, joined, left chan<- *message.Link) {
 		if client.Receive(&r) != nil {
 			break // 창이 닫혔거나 연결을 끊었다
 		}
+		if r.Claude != nil {
+			a.saveClaude(r.Claude)
+			client.Send(message.Reply{}, clientTimeout)
+			continue
+		}
 		if r.Cols > 0 {
 			a.resize(r.Cols, r.Rows)
 			if !hasJoined {
 				hasJoined = true
+				a.greet()
 				joined <- client
 			}
 		}

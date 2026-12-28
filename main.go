@@ -3,6 +3,7 @@
 //	internal/client   화면 담당: 키 입력을 서버에 보내고, 서버가 보낸 그림을 보여 준다
 //	internal/server   서버: 뒤에서 계속 돌면서 칸들을 한 화면으로 합친다
 //	internal/message  둘이 주고받는 내용
+//	internal/claude   칸에서 켠 Claude와 나눈 대화를 서버에 알린다
 //
 // 서버는 아래 둘을 가져다 쓴다.
 //
@@ -14,15 +15,19 @@ import (
 	"fmt"
 	"os"
 
+	"exgo/internal/claude"
 	"exgo/internal/client"
 	"exgo/internal/server"
 )
 
 func main() {
 	var err error
-	if len(os.Args) == 4 && os.Args[1] == "server" { // 화면 담당이 서버를 띄울 때만 쓴다.
+	switch {
+	case len(os.Args) == 4 && os.Args[1] == "server": // 화면 담당이 서버를 띄울 때만 쓴다.
 		err = server.Run(os.Args[2], os.Args[3])
-	} else {
+	case len(os.Args) == 3 && os.Args[1] == "hook": // Claude Code가 부를 때만 쓴다.
+		claude.Hook(os.Args[2], os.Stdin)
+	default:
 		err = client.Run()
 	}
 	if err != nil {

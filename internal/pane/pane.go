@@ -3,6 +3,7 @@
 package pane
 
 import (
+	"crypto/rand"
 	"io"
 	"os"
 	"os/exec"
@@ -25,24 +26,35 @@ import (
 type Pane struct {
 	Screen *cvt.Emulator      // 화면 표
 	Modes  map[ansi.Mode]bool // 칸 안의 프로그램이 켜 둔 터미널 설정
+	Key    string             // 칸마다 다른 값. 칸 안의 Claude가 어느 칸에 있는지 알려 줄 때 쓴다.
 	X      int                // 창에서 이 칸이 시작되는 열
 	Share  float64            // 창 너비를 나눠 가질 때 이 칸의 몫. 다른 칸의 몫과 견준 비율로만 쓴다.
+	// Session은 이 칸의 기록에 적는 세션 번호다. 저장한 쪽이 채우고, 아직 저장하지 못했으면 0이다.
+	Session int64
 
 	shell    *exec.Cmd
 	terminal *os.File  // 가짜 터미널(PTY)
 	recorder *recorder // 명령 기록 담당. zsh가 아니면 nil
 }
 
-// New는 셸을 하나 띄워 칸을 만든다. hookDir은 InstallHooks가 알려 준 폴더다. 몫(Share)은 만든 쪽이 정한다.
-func New(width, height int, hookDir string) (*Pane, error) {
+// Hooks는 셸이 하는 일을 이 프로그램에 알리게 하는 파일들이다.
+type Hooks struct {
+	Zsh    string // InstallHooks가 알려 준 폴더
+	Claude string // claude.Install이 알려 준 설정 파일. 비어 있으면 Claude와 나눈 대화를 기록하지 않는다.
+}
+
+// New는 셸을 하나 띄워 칸을 만든다. 몫(Share)은 만든 쪽이 정한다.
+func New(width, height int, hooks Hooks) (*Pane, error) {
 	shell := exec.Command(shellPath())
 	screen := cvt.NewEmulator(width, height)
 	// 셸의 대화 상대는 진짜 터미널이 아니라 화면 표다. 그래서 화면 표가 이해하는 종류를 알려 준다.
 	shell.Env = append(os.Environ(), "TERM=xterm-256color", "TERM_PROGRAM=exgo", message.InsideKey+"=1")
+	key := rand.Text()
 	var record *recorder
 	if filepath.Base(shell.Path) == "zsh" {
 		record = newRecorder(screen)
-		shell.Env = append(shell.Env, record.env(hookDir)...)
+		shell.Env = append(shell.Env, record.env(hooks)...)
+		shell.Env = append(shell.Env, message.PaneKey+"="+key)
 	}
 	terminal, err := pty.StartWithSize(shell, winsize(width, height))
 	if err != nil {
@@ -51,6 +63,7 @@ func New(width, height int, hookDir string) (*Pane, error) {
 
 	p := &Pane{
 		Screen:   screen,
+		Key:      key,
 		Modes:    map[ansi.Mode]bool{},
 		shell:    shell,
 		terminal: terminal,
@@ -71,13 +84,22 @@ func (p *Pane) Read(buf []byte) (int, error) { return p.terminal.Read(buf) }
 // Write는 키 입력을 셸에 보낸다. 셸이 입력을 받지 않으면 받을 때까지 기다린다.
 func (p *Pane) Write(keys []byte) (int, error) { return p.terminal.Write(keys) }
 
-// Update는 셸의 출력을 화면 표에 적고, 그 사이에 끝난 명령들을 돌려준다.
-func (p *Pane) Update(output []byte) (finished []history.Command) {
+// Update는 셸의 출력을 화면 표에 적고, 그 사이에 시작했거나 끝나서 저장해야 하는 명령들을 돌려준다.
+// 시작할 때 돌려준 명령은 끝날 때 내용을 채워 다시 돌려준다. 그래서 Update와 Stop을 부르는 고루틴만 그 내용을 만질 수 있다.
+func (p *Pane) Update(output []byte) (unsaved []*history.Command) {
 	p.Screen.Write(output)
 	if p.recorder != nil {
-		finished, p.recorder.finished = p.recorder.finished, nil
+		unsaved, p.recorder.unsaved = p.recorder.unsaved, nil
 	}
-	return finished
+	return unsaved
+}
+
+// Stop은 셸이 끝난 뒤에 부른다. 그때까지 끝나지 않은 명령이 있으면, 화면에 나온 데까지 적어서 돌려준다.
+func (p *Pane) Stop() (unsaved []*history.Command) {
+	if p.Running() {
+		p.recorder.end()
+	}
+	return p.Update(nil)
 }
 
 // Records는 이 칸의 명령이 기록되는지 알려 준다. zsh만 기록한다.
@@ -99,6 +121,12 @@ func (p *Pane) Place(x, width, height int) {
 // Hangup은 셸에 터미널이 닫혔다고 알린다. 셸은 실행 중인 명령과 함께 끝나고, 그러면 Read가 오류를 돌려준다.
 // bash는 막 켜지는 동안 이 신호를 놓칠 때가 있어서, 1초가 지나도 끝나지 않으면 강제로 끝낸다.
 func (p *Pane) Hangup() {
+	if p.Running() && p.recorder.closing == nil {
+		// 신호를 받은 셸은 "zsh: hangup"처럼 출력이 아닌 말을 남기므로, 지금까지의 출력을 떼어 둔다.
+		// 명령의 내용은 다른 고루틴이 저장하는 중일 수 있어서 여기서 고치지 않고, Stop이 적는다.
+		output := p.recorder.output()
+		p.recorder.closing = &output
+	}
 	p.shell.Process.Signal(syscall.SIGHUP)
 	time.AfterFunc(time.Second, func() { p.shell.Process.Kill() })
 }

@@ -11,17 +11,17 @@ import (
 	"exgo/internal/history"
 )
 
-// search는 Ctrl+B / 로 여는 기록 검색 화면이다. 목록을 보여 주다가, 하나를 고르면 그 출력을 보여 준다.
+// search는 Ctrl+B / 로 여는 기록 검색 화면이다. 목록을 보여 주다가, 하나를 고르면 그 출력이나 대화를 보여 준다.
 type search struct {
 	history *history.History
 	word    string
-	found   []history.Command
+	found   []history.Entry
 	chosen  int
 	err     error
 
-	reading bool   // 고른 명령의 출력을 읽는 중
-	output  string // 읽고 있는 출력
-	top     int    // 화면 맨 위에 보이는 출력 줄. -1이면 찾는 말이 처음 나오는 곳으로 간다.
+	reading bool   // 고른 기록을 읽는 중
+	text    string // 읽고 있는 출력이나 대화
+	top     int    // 화면 맨 위에 보이는 줄. -1이면 찾는 말이 처음 나오는 곳으로 간다.
 }
 
 func newSearch(h *history.History) *search {
@@ -62,7 +62,7 @@ func (s *search) key(key string) (closed bool) {
 		s.chosen = max(min(s.chosen+step, len(s.found)-1), 0)
 	case key == "\r":
 		if len(s.found) > 0 {
-			s.output, s.err = s.history.Output(s.found[s.chosen].ID)
+			s.text, s.err = s.read(s.found[s.chosen])
 			s.reading, s.top = s.err == nil, -1
 		}
 	case key == "\x7f" || key == "\b":
@@ -78,14 +78,34 @@ func (s *search) key(key string) (closed bool) {
 	return false
 }
 
+// read는 고른 기록에서 보여 줄 글을 만든다.
+func (s *search) read(e history.Entry) (string, error) {
+	if e.Turn != nil {
+		answer, err := s.history.AnswerOf(e.Turn.ID)
+		if e.Turn.AnsweredAt.IsZero() {
+			answer = "(답변이 없어요. 아직 답하는 중이거나, 도중에 멈췄어요)"
+		}
+		return "❯ " + e.Turn.Question + "\n\n" + answer, err
+	}
+	output, err := s.history.Output(e.Command.ID)
+	switch {
+	case output != "":
+	case e.Command.Running():
+		output = "(아직 실행 중이에요. 출력은 끝난 뒤에 저장돼요)"
+	default:
+		output = "(화면에 남은 출력이 없어요)"
+	}
+	return output, err
+}
+
 // draw는 창을 가득 채우는 줄들과 커서가 놓일 열을 만든다. 커서는 항상 첫 줄에 있다.
 func (s *search) draw(cols, rows int) (lines []string, cursor int) {
 	title := " 기록 검색: " + s.word
-	help := " ↑↓ 고르기 · Enter 출력 보기 · Esc 닫기"
+	help := " ↑↓ 고르기 · Enter 내용 보기 · Esc 닫기"
 	var body []string
 	if s.reading {
-		c := s.found[s.chosen]
-		title = fmt.Sprintf(" %s  $ %s   (%s)", result(c), oneLine(c.Text), c.Directory)
+		e := s.found[s.chosen]
+		title = fmt.Sprintf(" %s  %s   (%s)", result(e), summary(e), directory(e))
 		help = " ↑↓ PageUp PageDown 넘기기 · Esc 목록으로"
 		body = s.drawOutput(cols, max(rows-2, 0))
 	} else {
@@ -110,11 +130,11 @@ func (s *search) drawList(cols, rows int) (lines []string) {
 	}
 	first := max(s.chosen-rows+1, 0) // 고른 줄이 항상 보이게
 	for i := first; i < min(first+rows, len(s.found)); i++ {
-		c := s.found[i]
-		line := fit(fmt.Sprintf(" %s  %s  %s", c.StartedAt.Format("01/02 15:04"), fit(result(c), 9), oneLine(c.Text)), cols)
+		e := s.found[i]
+		line := fit(fmt.Sprintf(" %s  %s  %s", e.Time().Format("01/02 15:04"), fit(result(e), 9), summary(e)), cols)
 		if i == s.chosen {
 			line = "\x1b[7m" + line + ansi.ResetStyle
-		} else if c.ExitCode != 0 {
+		} else if c := e.Command; c != nil && c.Exited && c.ExitCode != 0 {
 			line = "\x1b[31m" + line + ansi.ResetStyle
 		}
 		lines = append(lines, line)
@@ -123,13 +143,10 @@ func (s *search) drawList(cols, rows int) (lines []string) {
 }
 
 func (s *search) drawOutput(cols, rows int) (lines []string) {
-	if s.output == "" {
-		return []string{fit(" (화면에 남은 출력이 없어요)", cols)}
-	}
 	word := strings.ToLower(history.Clean(s.word))
 	matches := func(line string) bool { return word != "" && strings.Contains(strings.ToLower(line), word) }
 
-	all := strings.Split(ansi.Hardwrap(s.output, cols, true), "\n")
+	all := strings.Split(ansi.Hardwrap(s.text, cols, true), "\n")
 	if s.top < 0 {
 		s.top = 0
 		for i, line := range all {
@@ -150,11 +167,38 @@ func (s *search) drawOutput(cols, rows int) (lines []string) {
 	return lines
 }
 
-func result(c history.Command) string {
-	if c.ExitCode == 0 {
+func result(e history.Entry) string {
+	if e.Turn != nil {
+		if e.Turn.AnsweredAt.IsZero() {
+			return "답변 없음"
+		}
+		return "답변"
+	}
+	c := e.Command
+	switch {
+	case c.Running():
+		return "실행 중"
+	case !c.Exited:
+		return "중단됨"
+	case c.ExitCode == 0:
 		return "성공"
 	}
 	return fmt.Sprintf("실패(%d)", c.ExitCode)
+}
+
+// summary는 기록 하나를 한 줄로 보여 준다. $는 명령이고 ✻는 Claude와 나눈 대화다.
+func summary(e history.Entry) string {
+	if e.Turn != nil {
+		return "✻ " + oneLine(e.Turn.Question)
+	}
+	return "$ " + oneLine(e.Command.Text)
+}
+
+func directory(e history.Entry) string {
+	if e.Turn != nil {
+		return e.Turn.Directory
+	}
+	return e.Command.Directory
 }
 
 func oneLine(text string) string {

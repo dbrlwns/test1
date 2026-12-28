@@ -2,15 +2,19 @@ package server
 
 import (
 	"bytes"
+	"errors"
 	"fmt"
 	"math"
+	"os"
 	"slices"
 	"strings"
 	"sync"
+	"time"
 	"unicode/utf8"
 
 	"github.com/charmbracelet/x/ansi"
 
+	"exgo/internal/claude"
 	"exgo/internal/history"
 	"exgo/internal/message"
 	"exgo/internal/pane"
@@ -27,6 +31,8 @@ const (
 	commandGuide = "Ctrl 떼고 ← → 이동, N 새 칸, W 닫기, R 크기, / 검색, D 화면만 닫기"
 	// resizeGuide는 크기를 조절하는 동안 맨 아랫줄에 나온다.
 	resizeGuide = "크기 조절: → 넓게, ← 좁게, = 모두 똑같이, Enter 끝내기"
+	// greeting은 Claude 대화를 처음 기록하게 됐을 때 한 번 나온다.
+	greeting = "명령과 Claude 대화를 이 컴퓨터에만 저장해요. 보려면 Ctrl+B 떼고 /"
 )
 
 // app은 칸들을 갖고 있으면서 키 입력을 나눠 주고 화면을 합쳐 그린다.
@@ -40,11 +46,14 @@ type app struct {
 	problem    string   // 기록을 저장하지 못한 이유
 	notice     string   // 다음 키를 누를 때까지 맨 아랫줄에 보여 줄 말
 
-	hookDir string // 칸을 만들 때 넘겨줄, 표시 스크립트가 있는 폴더
-	history *history.History
-	changed chan struct{} // 다시 그릴 것이 생겼다
-	leave   chan struct{} // 사용자가 화면만 닫으려고 한다
-	done    chan struct{} // 모든 셸이 끝났다
+	greeting string // 접속한 창에 한 번만 보여 줄 말
+
+	hooks     pane.Hooks // 칸을 만들 때 넘겨준다
+	directory string     // 셸이 시작하는 폴더
+	history   *history.History
+	changed   chan struct{} // 다시 그릴 것이 생겼다
+	leave     chan struct{} // 사용자가 화면만 닫으려고 한다
+	done      chan struct{} // 모든 셸이 끝났다
 }
 
 func newApp(dir string, cols, rows int) (*app, error) {
@@ -52,15 +61,26 @@ func newApp(dir string, cols, rows int) (*app, error) {
 	if err != nil {
 		return nil, err
 	}
+	settings, claudeErr := claude.Install(dir)
 	records, err := history.Open(dir)
 	if err != nil {
 		return nil, fmt.Errorf("기록 파일을 열지 못했어요: %w", err)
 	}
+	if err := records.CloseLeftovers(); err != nil {
+		return nil, fmt.Errorf("지난 기록을 정리하지 못했어요: %w", err)
+	}
+	directory, _ := os.Getwd() // 폴더가 지워졌으면 알 수 없다. 그래도 셸은 띄운다.
 
-	a := &app{hookDir: hookDir, history: records, changed: make(chan struct{}, 1), leave: make(chan struct{}, 1), done: make(chan struct{})}
+	a := &app{hooks: pane.Hooks{Zsh: hookDir, Claude: settings}, directory: directory, history: records, changed: make(chan struct{}, 1), leave: make(chan struct{}, 1), done: make(chan struct{})}
+	if claudeErr != nil { // 대화를 기록하지 못해도 셸은 쓸 수 있어야 한다.
+		a.hooks.Claude = ""
+		a.greeting = "Claude 대화를 기록할 준비를 하지 못했어요: " + claudeErr.Error()
+	} else if records.NewTurns {
+		a.greeting = greeting
+	}
 	a.setSize(cols, rows)
 	for _, width := range split(a.cols, equalShares(startPanes)) {
-		p, err := pane.New(width, a.rows-1, hookDir)
+		p, err := pane.New(width, a.rows-1, a.hooks)
 		if err != nil {
 			return nil, err
 		}
@@ -74,34 +94,83 @@ func newApp(dir string, cols, rows int) (*app, error) {
 	return a, nil
 }
 
-// watch는 셸이 끝날 때까지 출력을 읽어 화면 표에 적고, 끝난 명령을 저장한다.
+// watch는 셸이 끝날 때까지 출력을 읽어 화면 표에 적고, 이 칸의 세션과 명령을 저장한다.
 func (a *app) watch(p *pane.Pane) {
+	session := &history.Session{Directory: a.directory, StartedAt: time.Now()}
+	a.save(p, session, nil)
 	buf := make([]byte, 32*1024)
 	for {
 		n, err := p.Read(buf)
 		a.mu.Lock()
-		finished := p.Update(buf[:n])
+		commands := p.Update(buf[:n])
 		a.mu.Unlock()
-		a.save(finished) // 저장하는 동안 화면이 멈추지 않도록 잠금을 푼 뒤에 한다.
+		a.save(p, session, commands) // 저장하는 동안 화면이 멈추지 않도록 잠금을 푼 뒤에 한다.
 		a.requestDraw()
 		if err != nil {
 			break // 셸이 끝났다
 		}
 	}
-	a.remove(p) // 목록에서 먼저 뺀다. 그래야 닫힌 칸의 크기를 다른 고루틴이 바꾸려고 하지 않는다.
+	a.mu.Lock()
+	commands := p.Stop()
+	a.mu.Unlock()
+	session.EndedAt = time.Now()
+	a.save(p, session, commands) // 마지막 칸을 빼면 서버가 끝나므로, 그 전에 저장한다.
+
+	a.remove(p) // 정리하기 전에 목록에서 뺀다. 그래야 닫힌 칸의 크기를 다른 고루틴이 바꾸려고 하지 않는다.
 	p.Close()
 }
 
-func (a *app) save(commands []history.Command) {
-	for _, c := range commands {
-		problem := ""
-		if err := a.history.Save(c); err != nil {
-			problem = err.Error()
-		}
-		a.mu.Lock()
-		a.problem = problem
-		a.mu.Unlock()
+// save는 칸의 세션과 명령을 저장한다. 세션은 막 열렸거나, 닫혔거나, 전에 저장하지 못했을 때만 저장한다.
+func (a *app) save(p *pane.Pane, session *history.Session, commands []*history.Command) {
+	saveSession := session.ID == 0 || !session.EndedAt.IsZero()
+	if !saveSession && len(commands) == 0 {
+		return
 	}
+	var err error
+	if saveSession {
+		err = a.history.SaveSession(session)
+	}
+	for _, c := range commands {
+		c.SessionID = session.ID
+		err = errors.Join(err, a.history.Save(c))
+	}
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	p.Session = session.ID
+	a.setProblem(err)
+}
+
+// setProblem은 저장한 결과를 안내 줄에 알린다. 저장이 다시 되면 지난 오류는 지운다. 잠근 채로 부른다.
+func (a *app) setProblem(err error) {
+	a.problem = ""
+	if err != nil {
+		a.problem = strings.ReplaceAll(err.Error(), "\n", ", ")
+	}
+}
+
+// saveClaude는 칸 안의 Claude가 알려 준 질문이나 답변을 그 칸의 세션으로 저장한다.
+func (a *app) saveClaude(news *message.Claude) {
+	turn := &history.Turn{Conversation: news.Conversation, Prompt: news.Prompt, Directory: news.Directory}
+	a.mu.Lock()
+	for _, p := range a.panes {
+		if p.Key == news.Pane {
+			turn.SessionID = p.Session
+		}
+	}
+	a.mu.Unlock()
+
+	var err error
+	if news.Answered {
+		turn.Answer, turn.AnsweredAt = news.Text, time.Now()
+		err = a.history.Answer(turn)
+	} else {
+		turn.Question, turn.AskedAt = news.Text, time.Now()
+		err = a.history.Ask(turn)
+	}
+	a.mu.Lock()
+	a.setProblem(err)
+	a.mu.Unlock()
+	a.requestDraw()
 }
 
 // addPane은 선택된 칸의 오른쪽에 새 칸을 만들고, 그 칸을 선택한다.
@@ -129,7 +198,7 @@ func (a *app) addPane() {
 		a.notice = "창이 좁아서 칸을 더 만들 수 없어요. 창을 넓히거나 다른 칸을 닫아 주세요."
 		return
 	}
-	p, err := pane.New(widths[i], a.rows-1, a.hookDir)
+	p, err := pane.New(widths[i], a.rows-1, a.hooks)
 	if err != nil {
 		a.notice = "새 칸을 만들지 못했어요: " + err.Error()
 		return
@@ -186,6 +255,16 @@ func (a *app) resize(cols, rows int) {
 	a.notice = "" // 창을 넓혔거나 새 창이 접속했으니 지난 말은 지운다.
 	a.layout()
 	a.requestDraw()
+}
+
+// greet은 처음 접속한 창에 알릴 말이 있으면 보여 준다. 한 번 보여 준 말은 다시 나오지 않는다.
+func (a *app) greet() {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	if a.greeting != "" {
+		a.notice, a.greeting = a.greeting, ""
+		a.requestDraw()
+	}
 }
 
 // setSize는 창이 아무리 낮아도 칸 한 줄과 안내 줄은 들어가게 한다.

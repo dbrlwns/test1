@@ -1,0 +1,137 @@
+// Package claude는 칸에서 켠 Claude Code와 나눈 대화를 서버에 알린다.
+//
+// Claude Code에는 정해진 순간에 다른 프로그램을 불러 주는 훅이 있다. 서버가 Install로 훅 설정을 만들어 두면,
+// hooks.zsh가 claude를 그 설정과 함께 실행한다. Claude Code는 질문을 받았을 때와 답변이 끝났을 때
+// "exgo-hook hook <기록 폴더>"를 부르고, 그러면 Hook이 서버에 그 내용을 보낸다.
+package claude
+
+import (
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"net"
+	"os"
+	"path/filepath"
+	"strings"
+	"time"
+
+	"exgo/internal/message"
+)
+
+// 훅이 끝날 때까지 Claude가 기다리므로, 서버가 답하지 않으면 이만큼만 기다리고 포기한다.
+const hookTimeout = 3 * time.Second
+
+// Install은 훅이 부를 프로그램과 훅 설정을 dir에 놓고, 설정 파일의 경로를 알려 준다.
+//
+// 지금 실행 파일을 그대로 부르게 하지 않고 사본을 둔다. go run으로 만든 파일은 사라질 수 있고,
+// 새 버전을 깔아도 서버는 옛 코드로 돌기 때문에, 서버와 같은 코드로 된 파일이 있어야 한다.
+func Install(dir string) (settings string, err error) {
+	program, err := os.Executable()
+	if err != nil {
+		return "", err
+	}
+	source, err := os.Open(program)
+	if err != nil {
+		return "", err
+	}
+	defer source.Close()
+	hook := filepath.Join(dir, "exgo-hook")
+	if err := replace(hook, 0o700, source); err != nil {
+		return "", err
+	}
+
+	type command struct {
+		Type    string `json:"type"`
+		Command string `json:"command"`
+		Timeout int    `json:"timeout"` // 초
+	}
+	type group struct {
+		Hooks []command `json:"hooks"`
+	}
+	run := []group{{[]command{{"command", quote(hook) + " hook " + quote(dir), 5}}}}
+	text, err := json.MarshalIndent(map[string]any{
+		"hooks": map[string][]group{"UserPromptSubmit": run, "Stop": run},
+	}, "", "  ")
+	if err != nil {
+		return "", err
+	}
+	settings = filepath.Join(dir, "claude.json")
+	return settings, replace(settings, 0o600, strings.NewReader(string(text)))
+}
+
+// replace는 파일을 따로 다 쓴 다음 한 번에 바꿔 놓는다. 다른 프로그램이 쓰다 만 파일을 읽지 않게 한다.
+func replace(path string, mode os.FileMode, content io.Reader) error {
+	file, err := os.CreateTemp(filepath.Dir(path), "new-")
+	if err != nil {
+		return err
+	}
+	_, err = io.Copy(file, content)
+	if err = errors.Join(err, file.Chmod(mode), file.Close()); err != nil {
+		os.Remove(file.Name())
+		return err
+	}
+	return os.Rename(file.Name(), path)
+}
+
+// quote는 셸이 글자 그대로 읽게 한다. 기록 폴더의 이름에는 빈칸이 있다.
+func quote(text string) string {
+	return "'" + strings.ReplaceAll(text, "'", `'\''`) + "'"
+}
+
+// Hook은 Claude Code가 input으로 준 소식을 서버에 보낸다. 저장하지 못해도 Claude를 방해하면 안 되므로,
+// 오류를 돌려주거나 화면에 쓰지 않고 dir의 기록 파일(server.log)에만 남긴다.
+func Hook(dir string, input io.Reader) {
+	if err := report(dir, input); err != nil {
+		log, openErr := os.OpenFile(message.LogPath(dir), os.O_CREATE|os.O_WRONLY|os.O_APPEND, 0o600)
+		if openErr != nil {
+			return
+		}
+		defer log.Close()
+		fmt.Fprintln(log, "Claude 대화를 저장하지 못했어요:", err)
+	}
+}
+
+func report(dir string, input io.Reader) error {
+	news, err := parse(input)
+	if err != nil {
+		return err
+	}
+	news.Pane = os.Getenv(message.PaneKey)
+	conn, err := net.DialTimeout("unix", message.SocketPath(dir), hookTimeout)
+	if err != nil {
+		return err
+	}
+	defer conn.Close()
+	conn.SetDeadline(time.Now().Add(hookTimeout))
+	server := message.NewLink(conn)
+	if err := server.Send(message.Request{Claude: news}, hookTimeout); err != nil {
+		return err
+	}
+	// 저장을 마칠 때까지 기다린다. 그래야 질문보다 답변이 먼저 저장되는 일이 없다.
+	return server.Receive(&message.Reply{})
+}
+
+func parse(input io.Reader) (*message.Claude, error) {
+	var event struct {
+		Name      string `json:"hook_event_name"`
+		SessionID string `json:"session_id"`
+		PromptID  string `json:"prompt_id"`
+		Directory string `json:"cwd"`
+		Prompt    string `json:"prompt"`
+		Answer    string `json:"last_assistant_message"`
+	}
+	if err := json.NewDecoder(input).Decode(&event); err != nil {
+		return nil, err
+	}
+	news := &message.Claude{Conversation: event.SessionID, Prompt: event.PromptID, Directory: event.Directory}
+	switch event.Name {
+	case "UserPromptSubmit":
+		news.Text = event.Prompt
+	case "Stop":
+		news.Answered, news.Text = true, event.Answer
+	default:
+		return nil, fmt.Errorf("모르는 훅이에요: %q", event.Name)
+	}
+	return news, nil
+}

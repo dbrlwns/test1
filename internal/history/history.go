@@ -1,9 +1,13 @@
-// Package history는 실행이 끝난 명령을 SQLite 파일에 저장하고 찾는다.
+// Package history는 세션과 명령, Claude와 나눈 대화를 SQLite 파일에 저장하고 찾는다.
+//
+//	history.go  저장하고 찾기
+//	schema.go   표의 구조와, 옛 파일을 새 구조로 바꾸기
 package history
 
 import (
 	"database/sql"
 	"path/filepath"
+	"slices"
 	"strings"
 	"time"
 	"unicode"
@@ -12,70 +16,235 @@ import (
 	"golang.org/x/text/unicode/norm"
 )
 
-// Command는 실행이 끝난 명령 하나의 기록이다.
+// Session은 칸 하나가 열려서 닫힐 때까지다.
+type Session struct {
+	ID        int64 // 저장하기 전에는 0
+	Directory string
+	StartedAt time.Time
+	EndedAt   time.Time // 아직 열려 있으면 비어 있다
+}
+
+// Command는 실행한 명령 하나의 기록이다. 실행 중일 때 먼저 저장하고, 끝나면 나머지를 채운다.
+//
+//	실행 중        Exited가 false이고 EndedAt이 비어 있다
+//	끝났다         Exited가 true이고 ExitCode가 있다
+//	중단됐다       Exited가 false인데 EndedAt이 있다. 끝나기 전에 칸이 닫혔다
 type Command struct {
-	ID        int64
+	ID        int64 // 저장하기 전에는 0
+	SessionID int64 // 세션을 구분하기 전에 저장한 기록이면 0
 	Text      string
 	Directory string
 	StartedAt time.Time
+	EndedAt   time.Time // 세션을 구분하기 전에 저장한 기록은 끝났어도 비어 있다
+	Exited    bool
 	ExitCode  int
 	Output    string
 }
 
-// History는 명령 기록이 담긴 SQLite 파일이다.
-type History struct {
-	db *sql.DB
+// Running은 명령이 아직 실행 중인지 알려 준다.
+func (c Command) Running() bool { return !c.Exited && c.EndedAt.IsZero() }
+
+// Turn은 Claude에게 한 질문 하나와 그 답변이다. 질문할 때 먼저 저장하고, 답변이 끝나면 채운다.
+type Turn struct {
+	ID           int64
+	SessionID    int64
+	Conversation string // Claude가 정한 대화 번호
+	Prompt       string // Claude가 정한 질문 번호
+	Directory    string
+	AskedAt      time.Time
+	AnsweredAt   time.Time // 답하는 중이거나 중단됐으면 비어 있다. Claude가 중단을 알려 주지 않아서 둘을 구분할 수 없다.
+	Question     string
+	Answer       string
 }
 
-// Open은 dir 폴더의 기록 파일을 연다. 파일이 없으면 만든다.
+// Entry는 찾은 기록 하나다. 명령이거나 대화이고, 다른 하나는 nil이다.
+type Entry struct {
+	Command *Command
+	Turn    *Turn
+}
+
+// Time은 명령을 시작했거나 질문한 시각이다.
+func (e Entry) Time() time.Time {
+	if e.Turn != nil {
+		return e.Turn.AskedAt
+	}
+	return e.Command.StartedAt
+}
+
+// History는 명령과 대화의 기록이 담긴 SQLite 파일이다.
+type History struct {
+	db       *sql.DB
+	NewTurns bool // 이번에 처음으로 대화를 저장할 수 있게 됐다. 사용자에게 한 번 알려야 한다.
+}
+
+// Open은 dir 폴더의 기록 파일을 연다. 파일이 없으면 만들고, 옛 구조면 사본을 남긴 뒤 새 구조로 바꾼다.
 func Open(dir string) (*History, error) {
 	// WAL과 대기 시간: 이 프로그램을 여러 창에서 켜도 서로 기다렸다가 저장한다.
 	db, err := sql.Open("sqlite3", filepath.Join(dir, "history.db")+"?_journal_mode=WAL&_busy_timeout=5000")
 	if err != nil {
 		return nil, err
 	}
-	_, err = db.Exec(`CREATE TABLE IF NOT EXISTS commands (
-		id         INTEGER PRIMARY KEY,
-		text       TEXT    NOT NULL, -- 입력한 명령
-		directory  TEXT    NOT NULL, -- 실행한 폴더
-		started_at INTEGER NOT NULL, -- 시작한 시각(유닉스 초)
-		exit_code  INTEGER NOT NULL, -- 0이면 성공
-		output     TEXT    NOT NULL
-	)`)
+	from, err := upgrade(db, dir)
 	if err != nil {
 		db.Close()
 		return nil, err
 	}
-	return &History{db}, nil
+	return &History{db: db, NewTurns: from < 2}, nil
 }
 
-func (h *History) Save(c Command) error {
-	_, err := h.db.Exec(
-		`INSERT INTO commands (text, directory, started_at, exit_code, output) VALUES (?, ?, ?, ?, ?)`,
-		Clean(c.Text), Clean(c.Directory), c.StartedAt.Unix(), c.ExitCode, Clean(c.Output))
+func (h *History) Close() error { return h.db.Close() }
+
+// SaveSession은 세션을 저장한다. 처음이면 새로 만들어 ID를 채우고, 이미 저장한 것이면 고친다.
+func (h *History) SaveSession(s *Session) error {
+	if s.ID != 0 {
+		_, err := h.db.Exec(`UPDATE sessions SET ended_at = ? WHERE id = ?`, seconds(s.EndedAt), s.ID)
+		return err
+	}
+	return h.insert(&s.ID, `INSERT INTO sessions (directory, started_at, ended_at) VALUES (?, ?, ?)`,
+		Clean(s.Directory), seconds(s.StartedAt), seconds(s.EndedAt))
+}
+
+// Save는 명령을 저장한다. 처음이면 새로 만들어 ID를 채우고, 이미 저장한 것이면 고친다.
+func (h *History) Save(c *Command) error {
+	exitCode := sql.NullInt64{Int64: int64(c.ExitCode), Valid: c.Exited}
+	if c.ID != 0 {
+		_, err := h.db.Exec(`UPDATE commands SET ended_at = ?, exit_code = ?, output = ? WHERE id = ?`,
+			seconds(c.EndedAt), exitCode, Clean(c.Output), c.ID)
+		return err
+	}
+	session := sql.NullInt64{Int64: c.SessionID, Valid: c.SessionID != 0}
+	return h.insert(&c.ID, `INSERT INTO commands (session_id, text, directory, started_at, ended_at, exit_code, output)
+		VALUES (?, ?, ?, ?, ?, ?, ?)`,
+		session, Clean(c.Text), Clean(c.Directory), seconds(c.StartedAt), seconds(c.EndedAt), exitCode, Clean(c.Output))
+}
+
+// Ask는 Claude에게 한 질문을 저장한다.
+func (h *History) Ask(t *Turn) error {
+	session := sql.NullInt64{Int64: t.SessionID, Valid: t.SessionID != 0}
+	return h.insert(&t.ID, `INSERT INTO turns (session_id, conversation_id, prompt_id, directory, asked_at, answered_at, question, answer)
+		VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
+		session, t.Conversation, t.Prompt, Clean(t.Directory), seconds(t.AskedAt), seconds(t.AnsweredAt), Clean(t.Question), Clean(t.Answer))
+}
+
+// Answer는 대화 번호와 질문 번호가 같은 마지막 질문에 답변을 채운다. Claude가 답을 고쳐 다시 끝내면 새 답변으로 바꾼다.
+// 질문을 저장하지 못했으면 답변만이라도 새로 저장한다.
+func (h *History) Answer(t *Turn) error {
+	result, err := h.db.Exec(`UPDATE turns SET answered_at = ?, answer = ?
+		WHERE id = (SELECT max(id) FROM turns WHERE conversation_id = ? AND prompt_id = ?)`,
+		seconds(t.AnsweredAt), Clean(t.Answer), t.Conversation, t.Prompt)
+	if err != nil {
+		return err
+	}
+	if found, err := result.RowsAffected(); err != nil || found > 0 {
+		return err
+	}
+	t.AskedAt = t.AnsweredAt
+	return h.Ask(t)
+}
+
+func (h *History) insert(id *int64, query string, values ...any) error {
+	result, err := h.db.Exec(query, values...)
+	if err != nil {
+		return err
+	}
+	*id, err = result.LastInsertId()
 	return err
 }
 
-// Find는 명령이나 출력에 word가 들어 있는 기록을 최근 것부터 찾는다. 출력은 Output으로 따로 읽는다.
-func (h *History) Find(word string) ([]Command, error) {
+// CloseLeftovers는 지난번에 끝을 적지 못한 세션과 명령을 닫는다. 서버가 갑자기 꺼지면 남는다.
+// 열려 있는 칸이 하나도 없을 때, 곧 서버가 막 켜졌을 때만 부른다.
+// 언제 끝났는지는 알 수 없으므로, 그 세션에서 마지막으로 확인한 시각을 적는다.
+func (h *History) CloseLeftovers() error {
+	tx, err := h.db.Begin()
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+	for _, query := range []string{
+		`UPDATE sessions SET ended_at = max(started_at,
+			coalesce((SELECT max(max(started_at, coalesce(ended_at, 0))) FROM commands WHERE session_id = sessions.id), 0),
+			coalesce((SELECT max(max(asked_at, coalesce(answered_at, 0))) FROM turns WHERE session_id = sessions.id), 0))
+			WHERE ended_at IS NULL`,
+		`UPDATE commands SET ended_at = coalesce((SELECT ended_at FROM sessions WHERE id = session_id), started_at)
+			WHERE ended_at IS NULL AND exit_code IS NULL`,
+	} {
+		if _, err := tx.Exec(query); err != nil {
+			return err
+		}
+	}
+	return tx.Commit()
+}
+
+// seconds는 시각을 유닉스 초로 바꾼다. 비어 있으면 NULL로 저장한다.
+func seconds(t time.Time) sql.NullInt64 {
+	return sql.NullInt64{Int64: t.Unix(), Valid: !t.IsZero()}
+}
+
+func fromSeconds(n sql.NullInt64) time.Time {
+	if !n.Valid {
+		return time.Time{}
+	}
+	return time.Unix(n.Int64, 0)
+}
+
+const findLimit = 200
+
+// Find는 명령, 출력, 질문, 답변에 word가 들어 있는 기록을 최근 것부터 찾는다.
+// 출력과 답변은 길 수 있어서 비워 두고, Output과 AnswerOf로 따로 읽는다.
+func (h *History) Find(word string) ([]Entry, error) {
 	// LIKE에서 %와 _는 "아무 글자"라는 뜻이라, 글자 그대로 찾도록 바꾼다.
 	pattern := "%" + strings.NewReplacer(`\`, `\\`, `%`, `\%`, `_`, `\_`).Replace(Clean(word)) + "%"
-	rows, err := h.db.Query(`SELECT id, text, directory, started_at, exit_code FROM commands
+	commands, err := h.findCommands(pattern)
+	if err != nil {
+		return nil, err
+	}
+	turns, err := h.findTurns(pattern)
+	if err != nil {
+		return nil, err
+	}
+	found := append(turns, commands...)
+	// 시각이 같으면 대화를 앞에 둔다. claude 명령을 시작한 다음에 질문하기 때문이다.
+	slices.SortStableFunc(found, func(a, b Entry) int { return b.Time().Compare(a.Time()) })
+	return found[:min(len(found), findLimit)], nil
+}
+
+func (h *History) findCommands(pattern string) (found []Entry, err error) {
+	rows, err := h.db.Query(`SELECT id, coalesce(session_id, 0), text, directory, started_at, ended_at, exit_code FROM commands
 		WHERE text LIKE ? ESCAPE '\' OR output LIKE ? ESCAPE '\'
-		ORDER BY id DESC LIMIT 200`, pattern, pattern)
+		ORDER BY id DESC LIMIT ?`, pattern, pattern, findLimit)
 	if err != nil {
 		return nil, err
 	}
 	defer rows.Close()
-	var found []Command
 	for rows.Next() {
 		var c Command
-		var startedAt int64
-		if err := rows.Scan(&c.ID, &c.Text, &c.Directory, &startedAt, &c.ExitCode); err != nil {
+		var startedAt, endedAt, exitCode sql.NullInt64
+		if err := rows.Scan(&c.ID, &c.SessionID, &c.Text, &c.Directory, &startedAt, &endedAt, &exitCode); err != nil {
 			return nil, err
 		}
-		c.StartedAt = time.Unix(startedAt, 0)
-		found = append(found, c)
+		c.StartedAt, c.EndedAt = fromSeconds(startedAt), fromSeconds(endedAt)
+		c.Exited, c.ExitCode = exitCode.Valid, int(exitCode.Int64)
+		found = append(found, Entry{Command: &c})
+	}
+	return found, rows.Err()
+}
+
+func (h *History) findTurns(pattern string) (found []Entry, err error) {
+	rows, err := h.db.Query(`SELECT id, coalesce(session_id, 0), conversation_id, prompt_id, directory, asked_at, answered_at, question FROM turns
+		WHERE question LIKE ? ESCAPE '\' OR answer LIKE ? ESCAPE '\'
+		ORDER BY id DESC LIMIT ?`, pattern, pattern, findLimit)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var t Turn
+		var askedAt, answeredAt sql.NullInt64
+		if err := rows.Scan(&t.ID, &t.SessionID, &t.Conversation, &t.Prompt, &t.Directory, &askedAt, &answeredAt, &t.Question); err != nil {
+			return nil, err
+		}
+		t.AskedAt, t.AnsweredAt = fromSeconds(askedAt), fromSeconds(answeredAt)
+		found = append(found, Entry{Turn: &t})
 	}
 	return found, rows.Err()
 }
@@ -83,6 +252,11 @@ func (h *History) Find(word string) ([]Command, error) {
 func (h *History) Output(id int64) (output string, err error) {
 	err = h.db.QueryRow(`SELECT output FROM commands WHERE id = ?`, id).Scan(&output)
 	return output, err
+}
+
+func (h *History) AnswerOf(id int64) (answer string, err error) {
+	err = h.db.QueryRow(`SELECT answer FROM turns WHERE id = ?`, id).Scan(&answer)
+	return answer, err
 }
 
 // Clean은 저장하고 찾을 글자의 모양을 맞춘다. macOS 파일 이름은 "ㄷㅏㄴ"처럼 풀어 쓴 한글일 수
