@@ -26,13 +26,14 @@ type Pane struct {
 	Screen *cvt.Emulator      // 화면 표
 	Modes  map[ansi.Mode]bool // 칸 안의 프로그램이 켜 둔 터미널 설정
 	X      int                // 창에서 이 칸이 시작되는 열
+	Share  float64            // 창 너비를 나눠 가질 때 이 칸의 몫. 다른 칸의 몫과 견준 비율로만 쓴다.
 
 	shell    *exec.Cmd
 	terminal *os.File  // 가짜 터미널(PTY)
 	recorder *recorder // 명령 기록 담당. zsh가 아니면 nil
 }
 
-// New는 셸을 하나 띄워 칸을 만든다. hookDir은 InstallHooks가 알려 준 폴더다.
+// New는 셸을 하나 띄워 칸을 만든다. hookDir은 InstallHooks가 알려 준 폴더다. 몫(Share)은 만든 쪽이 정한다.
 func New(width, height int, hookDir string) (*Pane, error) {
 	shell := exec.Command(shellPath())
 	screen := cvt.NewEmulator(width, height)

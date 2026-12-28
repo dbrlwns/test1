@@ -11,6 +11,7 @@ cd ~/Desktop/exGo && go run .
 | Ctrl+B를 눌렀다 뗀 뒤 `N` | 새 칸 만들기 |
 | Ctrl+B를 눌렀다 뗀 뒤 `W` | 지금 칸 닫기. 실행 중인 명령이 있으면 먼저 물어봐요 |
 | Ctrl+B를 눌렀다 뗀 뒤 ← → | 칸 옮기기 |
+| Ctrl+B를 눌렀다 뗀 뒤 `R` | 칸 크기 조절. → 넓게, ← 좁게, `=` 모두 똑같이, Enter 끝내기 |
 | Ctrl+B를 눌렀다 뗀 뒤 `/` | 기록 검색 |
 | Ctrl+B를 눌렀다 뗀 뒤 `D` | 화면만 닫기. 셸은 뒤에서 계속 돌아요 |
 | 같은 명령을 다시 실행 | 이어서 보기 |
@@ -20,7 +21,7 @@ Ctrl+B를 누르면 맨 아랫줄에 다음에 누를 수 있는 키가 나와�
 
 아랫줄이 바뀌지 않으면 Ctrl+B가 이 프로그램에 도착하지 않은 거예요. herdr나 tmux 안에서 실행하면 그 프로그램이 Ctrl+B를 먼저 가져가니, 새 터미널 창에서 바로 실행하세요.
 
-[level4](level4/README.md)에서 시작해서 새 기능을 하나씩 더해 가요. `level0`~`level4`는 공부용이라 그대로 두고, 이 프로그램과 코드를 나눠 쓰지 않아요. 기능마다 왜 그렇게 만들었고 어디에서 실패했는지는 [history.md](history.md)에 적어 둬요.
+[level4](level4/README.md)에서 시작해서 새 기능을 하나씩 더해 가요. `level0`~`level4`는 공부용이라 그대로 두고, 이 프로그램과 코드를 나눠 쓰지 않아요. 기능마다 왜 그렇게 만들었고 어디에서 실패했는지는 [history.md](history.md)에, 앞으로 무엇을 만들지는 [spec.md](spec.md)에 적어 둬요.
 
 ## 폴더 구조
 
@@ -83,7 +84,7 @@ main ─┬─→ client ───→ message
 Ctrl+B 다음에 `N`을 누르면 `server/app.go`가 이렇게 움직여요.
 
 1. `press`가 Ctrl+B 다음에 온 `N`을 `command`에 넘기고, `command`가 `addPane`을 불러요.
-2. `addPane`은 칸이 하나 늘었을 때의 너비를 `split`으로 먼저 계산해요. 한 칸이라도 10글자보다 좁아지면 만들지 않고, 맨 아랫줄에 이유를 보여 줘요.
+2. `addPane`은 칸이 하나 늘었을 때의 너비를 `split`으로 먼저 계산해요. 크기를 바꿔 둔 칸들은 그 비율을 지켜요. 그러다 한 칸이라도 10글자보다 좁아지면 모두 똑같이 나눠 보고, 그래도 좁으면 만들지 않고 맨 아랫줄에 이유를 보여 줘요.
 3. `pane.New`로 셸을 띄우고, 선택된 칸의 바로 오른쪽에 끼워 넣어요. 이제 새 칸이 선택된 칸이에요.
 4. `layout`이 모든 칸의 자리와 크기를 다시 맞춰요.
 5. `go a.watch(p)`로 새 칸의 출력을 읽는 고루틴을 띄워요. 고루틴은 칸마다 하나씩 있어요.
@@ -103,6 +104,16 @@ Ctrl+B 다음에 `W`를 누르면 이렇게 움직여요.
 
 명령이 실행 중인지는 명령을 기록하면서 알게 돼요. 그래서 기록하지 않는 명령(zsh가 아니거나 빈칸으로 시작한 명령)은 묻지 않고 바로 닫혀요.
 
+## 칸 크기가 바뀌는 과정
+
+Ctrl+B 다음에 `R`을 누르면 방향키가 셸로 가지 않고 크기를 바꿔요. Ctrl+B를 다시 누르지 않고 이어서 누를 수 있어요.
+
+1. `resizeKey`가 방향키를 받아 `widen`을 불러요. 한 번에 두 글자씩 바뀌어요.
+2. `widen`은 선택된 칸을 넓히고 오른쪽 칸을 좁혀요. 오른쪽에 내줄 칸이 없으면 왼쪽 칸이 내줘요. 어느 칸도 10글자보다 좁아지지 않아요.
+3. 바뀐 너비를 칸마다 몫(`Share`)으로 적어 둬요. 창 크기가 바뀌면 `split`이 이 비율대로 다시 나눠요.
+
+Enter나 Esc를 누르면 끝나요. 다른 키를 누르면 조절이 끝나고, 그 키는 셸로 들어가요.
+
 ## 새 기능은 어디에 넣나
 
 | 하고 싶은 일 | 볼 곳 |
@@ -110,7 +121,8 @@ Ctrl+B 다음에 `W`를 누르면 이렇게 움직여요.
 | 단축키 더하기 | `server/app.go`의 `command` |
 | 칸을 만들고 없애기 | `server/app.go`의 `addPane`, `closePane`, `remove` |
 | 칸의 배치 바꾸기 | `server/app.go`의 `split`, `layout`, `frame` |
-| 안내 줄의 글자 바꾸기 | `server/app.go`의 `label`, `commandGuide` |
+| 칸의 크기 조절 바꾸기 | `server/app.go`의 `resizeKey`, `widen`, `equalize` |
+| 안내 줄의 글자 바꾸기 | `server/app.go`의 `label`, `commandGuide`, `resizeGuide` |
 | 검색 화면 바꾸기 | `server/search.go` |
 | 저장하는 내용 바꾸기 | `history/history.go` |
 | 화면 담당과 서버가 새로운 것을 주고받기 | `message/message.go`의 `Request`, `Reply` |
@@ -129,7 +141,7 @@ cd ~/Desktop/exGo && go test ./...
 
 ## level4와 달라진 점
 
-**칸을 더 만들고, 단축키로 닫을 수 있어요.** level4는 칸 두 개로 시작하고, `exit`로만 닫아요.
+**칸을 더 만들고, 단축키로 닫고, 크기를 바꿀 수 있어요.** level4는 칸 두 개로 시작하고, `exit`로만 닫고, 너비가 늘 똑같아요.
 
 **Ctrl+B를 누르면 다음에 누를 키를 알려 줘요.** level4는 아무 표시 없이 다음 키를 기다려요.
 
@@ -155,3 +167,7 @@ cd ~/Desktop/exGo && go test ./...
 | 화면 표, 칸을 합쳐 그리기 | [level2](level2/README.md) |
 | 명령 기록과 검색 | [level3](level3/README.md) |
 | 화면 담당과 서버 | [level4](level4/README.md) |
+
+
+add to
+- 메모장 기능 

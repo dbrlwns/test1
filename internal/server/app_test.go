@@ -251,9 +251,98 @@ func TestCommandKeys(t *testing.T) {
 }
 
 func TestSplitNarrowWindow(t *testing.T) {
-	got := split(3, 5)
+	got := split(3, equalShares(5))
 	want := []int{1, 1, 1, 1, 1}
 	if !slices.Equal(got, want) {
-		t.Errorf("split(3, 5) = %v, 기대한 값 %v", got, want)
+		t.Errorf("split(3, 똑같은 몫 5개) = %v, 기대한 값 %v", got, want)
 	}
+}
+
+func paneWidths(a *app) []int {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	var widths []int
+	for _, p := range a.panes {
+		widths = append(widths, p.Screen.Width())
+	}
+	return widths
+}
+
+func expectWidths(t *testing.T, a *app, when string, want ...int) {
+	t.Helper()
+	if got := paneWidths(a); !slices.Equal(got, want) {
+		t.Errorf("%s: 칸 너비가 %v, 기대한 값 %v", when, got, want)
+	}
+}
+
+func TestResizePane(t *testing.T) {
+	const left, right = "\x1b[D", "\x1b[C"
+	a := startApp(t, 81) // 40 + 구분선 + 40
+	keys := keyboard{app: a}
+
+	keys.press([]byte(commandKey + "r"))
+	if a.notice != resizeGuide {
+		t.Errorf("크기 조절 안내가 보여야 하는데 %q", a.notice)
+	}
+	keys.press([]byte(right))
+	keys.press([]byte(right)) // Ctrl+B를 다시 누르지 않아도 이어서 조절된다
+	expectWidths(t, a, "→ 두 번", 44, 36)
+	keys.press([]byte(left))
+	expectWidths(t, a, "← 한 번", 42, 38)
+
+	a.resize(161, 24)
+	a.resize(81, 24)
+	expectWidths(t, a, "창을 넓혔다가 되돌린 뒤", 42, 38)
+
+	keys.press([]byte("="))
+	expectWidths(t, a, "=", 40, 40)
+	keys.press([]byte("\r"))
+	if keys.resizing || a.notice != "" {
+		t.Error("Enter를 누르면 크기 조절이 끝나고 안내가 사라져야 한다")
+	}
+
+	// 맨 오른쪽 칸도 →가 넓히는 키다. 이때는 왼쪽 칸이 내준다.
+	keys.press([]byte(commandKey + right + commandKey + "r" + right))
+	expectWidths(t, a, "맨 오른쪽 칸에서 →", 38, 42)
+}
+
+func TestResizeLimits(t *testing.T) {
+	a := startApp(t, 81)
+	keys := keyboard{app: a}
+	keys.press([]byte(commandKey + "r" + strings.Repeat("\x1b[C", 50)))
+	expectWidths(t, a, "끝까지 넓힘", 80-minPaneWidth, minPaneWidth)
+	if a.notice == "" || a.notice == resizeGuide {
+		t.Errorf("더 넓힐 수 없다고 알려 줘야 하는데 %q", a.notice)
+	}
+	keys.press([]byte(strings.Repeat("\x1b[D", 50)))
+	expectWidths(t, a, "끝까지 좁힘", minPaneWidth, 80-minPaneWidth)
+
+	// 좁혀 둔 칸이 있어도 창에 자리가 있으면 새 칸을 만들 수 있어야 한다.
+	keys.press([]byte("\r"))
+	a.addPane()
+	expectWidths(t, a, "좁혀 둔 채로 새 칸", 26, 27, 26)
+}
+
+// 끝내는 것을 잊고 바로 명령을 입력해도 첫 글자가 사라지면 안 된다.
+func TestTypingEndsResize(t *testing.T) {
+	a := startApp(t, 81)
+	keys := keyboard{app: a}
+	keys.press([]byte(commandKey + "r\x1b[C" + "echo $((6*7))ok\r"))
+	if keys.resizing {
+		t.Error("다른 키를 누르면 크기 조절이 끝나야 한다")
+	}
+	waitFor(t, "입력한 명령이 그대로 실행돼야 한다", func() bool {
+		a.mu.Lock()
+		defer a.mu.Unlock()
+		return strings.Contains(a.panes[0].Screen.Render(), "42ok")
+	})
+}
+
+func TestResizeOnlyPane(t *testing.T) {
+	a := startApp(t, 80)
+	a.send([]byte("exit\r"))
+	expect(t, a, 1, 0)
+	keys := keyboard{app: a}
+	keys.press([]byte(commandKey + "r\x1b[C"))
+	expectWidths(t, a, "칸 하나", 80)
 }

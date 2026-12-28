@@ -3,6 +3,7 @@ package server
 import (
 	"bytes"
 	"fmt"
+	"math"
 	"slices"
 	"strings"
 	"sync"
@@ -17,12 +18,15 @@ import (
 
 const (
 	startPanes   = 2      // 처음에 만드는 칸의 수
-	minPaneWidth = 10     // 새 칸을 만들 때 칸마다 남아야 하는 너비. 더 좁으면 안내 줄의 단축키도 보이지 않는다.
+	minPaneWidth = 10     // 새 칸을 만들거나 크기를 바꿀 때 칸마다 남아야 하는 너비. 더 좁으면 안내 줄의 단축키도 보이지 않는다.
+	resizeStep   = 2      // 크기 조절에서 방향키를 한 번 누를 때 바뀌는 너비
 	commandKey   = "\x02" // Ctrl+B. 이 키 다음에 누른 키는 셸이 아니라 이 프로그램이 받는다.
 
 	// commandGuide는 Ctrl+B를 누르면 맨 아랫줄에 나온다. macOS가 Ctrl+←와 Ctrl+→를 가로채서
 	// 이 프로그램까지 오지 않으므로, 손을 떼라는 말을 맨 앞에 둔다.
-	commandGuide = "Ctrl에서 손을 떼고 ← → 칸 이동, N 새 칸, W 칸 닫기, / 검색, D 화면만 닫기"
+	commandGuide = "Ctrl 떼고 ← → 이동, N 새 칸, W 닫기, R 크기, / 검색, D 화면만 닫기"
+	// resizeGuide는 크기를 조절하는 동안 맨 아랫줄에 나온다.
+	resizeGuide = "크기 조절: → 넓게, ← 좁게, = 모두 똑같이, Enter 끝내기"
 )
 
 // app은 칸들을 갖고 있으면서 키 입력을 나눠 주고 화면을 합쳐 그린다.
@@ -55,11 +59,12 @@ func newApp(dir string, cols, rows int) (*app, error) {
 
 	a := &app{hookDir: hookDir, history: records, changed: make(chan struct{}, 1), leave: make(chan struct{}, 1), done: make(chan struct{})}
 	a.setSize(cols, rows)
-	for _, width := range split(a.cols, startPanes) {
+	for _, width := range split(a.cols, equalShares(startPanes)) {
 		p, err := pane.New(width, a.rows-1, hookDir)
 		if err != nil {
 			return nil, err
 		}
+		p.Share = 1
 		a.panes = append(a.panes, p)
 	}
 	a.layout()
@@ -107,12 +112,23 @@ func (a *app) addPane() {
 	if len(a.panes) == 0 {
 		return // 마지막 셸이 끝나서 서버도 끝나는 중이다
 	}
-	widths := split(a.cols, len(a.panes)+1)
+	i := a.focus + 1
+	// 새 칸은 평균만큼 갖고, 나머지 칸은 지금 비율대로 조금씩 좁아진다.
+	shares := a.shares()
+	total := 0.0
+	for _, share := range shares {
+		total += share
+	}
+	shares = slices.Insert(shares, i, total/float64(len(shares)))
+	widths := split(a.cols, shares)
+	if slices.Min(widths) < minPaneWidth { // 좁혀 둔 칸 때문에 자리가 없으면, 모두 똑같이 나눠 본다.
+		shares = equalShares(len(shares))
+		widths = split(a.cols, shares)
+	}
 	if slices.Min(widths) < minPaneWidth {
 		a.notice = "창이 좁아서 칸을 더 만들 수 없어요. 창을 넓히거나 다른 칸을 닫아 주세요."
 		return
 	}
-	i := a.focus + 1
 	p, err := pane.New(widths[i], a.rows-1, a.hookDir)
 	if err != nil {
 		a.notice = "새 칸을 만들지 못했어요: " + err.Error()
@@ -120,6 +136,7 @@ func (a *app) addPane() {
 	}
 	a.panes = slices.Insert(a.panes, i, p)
 	a.focus = i
+	a.setShares(shares)
 	a.layout()
 	go a.watch(p)
 }
@@ -179,23 +196,103 @@ func (a *app) setSize(cols, rows int) {
 // layout은 칸들을 왼쪽부터 나란히 놓는다. 맨 아래 한 줄은 안내 줄로 남긴다.
 func (a *app) layout() {
 	x := 0
-	for i, width := range split(a.cols, len(a.panes)) {
+	for i, width := range split(a.cols, a.shares()) {
 		a.panes[i].Place(x, width, a.rows-1)
 		x += width + 1
 	}
 	a.drawn = nil // 자리가 바뀌었으니 전부 다시 그린다.
 }
 
-// split은 창 너비를 n칸으로 나눈다. 칸과 칸 사이에는 구분선이 한 열씩 들어간다.
-// 창이 아무리 좁아도 칸마다 최소 한 글자는 들어가게 한다.
-func split(cols, n int) []int {
-	widths := make([]int, n)
-	usable := max(cols-(n-1), n)
-	for i := range widths {
-		widths[i] = usable / n
-		if i < usable%n {
-			widths[i]++
+// widen은 선택된 칸을 넓힌다. step이 음수면 좁힌다. 바뀐 만큼은 옆 칸이 내주거나 가져간다.
+func (a *app) widen(step int) {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	defer a.requestDraw()
+	if len(a.panes) < 2 {
+		a.notice = "칸이 하나뿐이라 크기를 바꿀 수 없어요."
+		return
+	}
+	widths := split(a.cols, a.shares())
+	// 오른쪽 칸들과 먼저 주고받고, 오른쪽에 없으면 왼쪽 칸들과 주고받는다. 둘 다 가까운 칸부터 본다.
+	var others []int
+	for i := a.focus + 1; i < len(widths); i++ {
+		others = append(others, i)
+	}
+	for i := a.focus - 1; i >= 0; i-- {
+		others = append(others, i)
+	}
+	giver, taker := a.focus, others[0]
+	if step > 0 {
+		giver, taker = others[0], a.focus
+		for _, i := range others {
+			if widths[i] > minPaneWidth {
+				giver = i
+				break
+			}
 		}
+	}
+	amount := min(max(step, -step), widths[giver]-minPaneWidth)
+	if amount <= 0 {
+		a.notice = "더 넓힐 수 없어요. 다른 칸이 이미 가장 좁아요."
+		if step < 0 {
+			a.notice = "더 좁힐 수 없어요."
+		}
+		return
+	}
+	widths[giver] -= amount
+	widths[taker] += amount
+	shares := make([]float64, len(widths))
+	for i, width := range widths {
+		shares[i] = float64(width - 1) // split이 칸마다 한 글자를 먼저 주므로, 그만큼 뺀다.
+	}
+	a.setShares(shares)
+	a.layout()
+}
+
+// equalize는 모든 칸의 너비를 똑같이 맞춘다.
+func (a *app) equalize() {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	a.setShares(equalShares(len(a.panes)))
+	a.layout()
+	a.requestDraw()
+}
+
+func (a *app) shares() []float64 {
+	shares := make([]float64, len(a.panes))
+	for i, p := range a.panes {
+		shares[i] = p.Share
+	}
+	return shares
+}
+
+func (a *app) setShares(shares []float64) {
+	for i, p := range a.panes {
+		p.Share = shares[i]
+	}
+}
+
+func equalShares(n int) []float64 {
+	return slices.Repeat([]float64{1}, n)
+}
+
+// split은 창 너비를 몫(shares)의 비율대로 나눈다. 칸과 칸 사이에는 구분선이 한 열씩 들어간다.
+// 창이 아무리 좁아도 칸마다 최소 한 글자는 들어가도록, 한 글자씩 먼저 주고 남은 너비를 나눈다.
+func split(cols int, shares []float64) []int {
+	n := len(shares)
+	room := float64(max(cols-(n-1)-n, 0))
+	total := 0.0
+	for _, share := range shares {
+		total += share
+	}
+	widths := make([]int, n)
+	sum, end := 0.0, 0
+	for i, share := range shares {
+		sum += share
+		// 칸마다 따로 반올림하면 합이 창 너비와 어긋날 수 있어서, 끝나는 자리를 반올림한다.
+		next := int(math.Round(room * sum / total))
+		widths[i] = 1 + next - end
+		end = next
 	}
 	return widths
 }
@@ -323,6 +420,7 @@ func moveTo(x, y int) string {
 type keyboard struct {
 	app         *app
 	commandNext bool       // 방금 Ctrl+B를 눌렀다
+	resizing    bool       // 크기를 조절하는 중이라, 방향키를 셸에 보내지 않는다
 	asked       *pane.Pane // 명령이 실행 중인데도 닫을지 물어본 칸
 }
 
@@ -333,6 +431,12 @@ func (k *keyboard) press(data []byte) {
 		a.setNotice("")
 	}
 	for len(data) > 0 {
+		if k.resizing {
+			if key, rest := firstKey(data); k.resizeKey(key) {
+				data = rest
+			}
+			continue
+		}
 		if k.commandNext || a.searching() {
 			var key string
 			key, data = firstKey(data)
@@ -354,6 +458,35 @@ func (k *keyboard) press(data []byte) {
 	if k.commandNext { // 창 크기가 바뀌어 안내가 지워졌을 때도 여기서 다시 보여 준다.
 		a.setNotice(commandGuide)
 	}
+	if k.resizing {
+		a.setDefaultNotice(resizeGuide) // 더 넓힐 수 없다는 말이 있으면 그 말을 남겨 둔다.
+	}
+}
+
+// resizeKey는 크기를 조절하는 동안 누른 키를 처리한다. 조절과 상관없는 키면 조절을 끝내고 false를
+// 돌려준다. 그 키는 평소처럼 셸로 가므로, 끝내는 것을 잊고 명령을 입력해도 글자가 사라지지 않는다.
+func (k *keyboard) resizeKey(key string) (used bool) {
+	if step := arrow(key); step != 0 {
+		k.app.widen(step * resizeStep)
+		return true
+	}
+	if key == "=" {
+		k.app.equalize()
+		return true
+	}
+	k.resizing = false
+	return key == "\r" || key == "\x1b"
+}
+
+// arrow는 ←면 -1, →면 +1, 다른 키면 0을 돌려준다.
+func arrow(key string) int {
+	switch key {
+	case "\x1b[D", "\x1bOD", "\x1b[1;5D":
+		return -1
+	case "\x1b[C", "\x1bOC", "\x1b[1;5C":
+		return +1
+	}
+	return 0
 }
 
 // command는 Ctrl+B 다음에 누른 키를 처리한다. 한글 입력 상태에서 누른 키("ㅜ")와
@@ -361,15 +494,17 @@ func (k *keyboard) press(data []byte) {
 func (k *keyboard) command(key string) {
 	a, asked := k.app, k.asked
 	k.asked = nil
+	if step := arrow(key); step != 0 {
+		a.moveFocus(step)
+		return
+	}
 	switch key {
-	case "\x1b[D", "\x1bOD", "\x1b[1;5D": // ←
-		a.moveFocus(-1)
-	case "\x1b[C", "\x1bOC", "\x1b[1;5C": // →
-		a.moveFocus(+1)
 	case "n", "N", "ㅜ", "\x0e":
 		a.addPane()
 	case "w", "W", "ㅈ", "ㅉ", "\x17":
 		k.asked = a.closePane(asked)
+	case "r", "R", "ㄱ", "ㄲ", "\x12":
+		k.resizing = true
 	case "/", "\x1f":
 		a.mu.Lock()
 		a.search, a.drawn = newSearch(a.history), nil
@@ -389,6 +524,16 @@ func (a *app) setNotice(text string) {
 	a.mu.Lock()
 	defer a.mu.Unlock()
 	if a.notice != text {
+		a.notice = text
+		a.requestDraw()
+	}
+}
+
+// setDefaultNotice는 보여 주고 있는 말이 없을 때만 text를 보여 준다.
+func (a *app) setDefaultNotice(text string) {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	if a.notice == "" {
 		a.notice = text
 		a.requestDraw()
 	}
