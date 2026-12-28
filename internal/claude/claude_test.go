@@ -86,7 +86,7 @@ func TestHookReachesServer(t *testing.T) {
 // 서버가 없거나 알 수 없는 입력이 와도 Claude를 방해하지 않고, 이유를 남겨야 한다.
 func TestHookNeverDisturbsClaude(t *testing.T) {
 	dir, command := install(t, "UserPromptSubmit")
-	for _, input := range []string{`{"hook_event_name":"UserPromptSubmit","prompt":"질문"}`, `{}`, `엉터리`} {
+	for _, input := range []string{`{"hook_event_name":"UserPromptSubmit","prompt_id":"p","prompt":"질문"}`, `{}`, `엉터리`} {
 		run(t, command, input)
 	}
 	log, err := os.ReadFile(filepath.Join(dir, "server.log"))

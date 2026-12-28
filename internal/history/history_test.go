@@ -5,6 +5,7 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"strings"
 	"testing"
 	"time"
 )
@@ -211,7 +212,7 @@ func TestTurns(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	if err := h.Answer(&Turn{Conversation: "c", Prompt: "9", Answer: "질문 없는 답", AnsweredAt: at(400)}); err != nil {
+	if err := h.Answer(&Turn{Conversation: "c", Prompt: "9", Answer: "저장하면 안 되는 답", AnsweredAt: at(400)}); err != nil {
 		t.Fatal(err)
 	}
 
@@ -231,8 +232,124 @@ func TestTurns(t *testing.T) {
 		}
 		got = append(got, e.Turn.Question+"/"+answer)
 	}
-	want := []string{"/질문 없는 답", "다른 대화/", "둘째/고친 답", "첫째/", "$ claude"}
+	want := []string{"다른 대화/", "둘째/고친 답", "첫째/", "$ claude"}
 	if !slices.Equal(got, want) {
 		t.Errorf("찾은 기록이 %q, 기대한 값 %q", got, want)
+	}
+}
+
+// leftover는 dir의 기록 파일들 중에 text가 남아 있는 파일을 찾는다.
+func leftover(t *testing.T, dir, text string) (files []string) {
+	t.Helper()
+	entries, err := os.ReadDir(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, entry := range entries {
+		content, err := os.ReadFile(filepath.Join(dir, entry.Name()))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if strings.Contains(string(content), text) {
+			files = append(files, entry.Name())
+		}
+	}
+	return files
+}
+
+// 지운 내용은 목록뿐 아니라 파일 안에서도 사라져야 한다. 옛 구조에서 바꿀 때 남긴 사본에서도 마찬가지다.
+func TestDeleteLeavesNothing(t *testing.T) {
+	dir := oldFile(t, `INSERT INTO commands VALUES (8, 'old', '/a', 300, 0, 'OLD-PASSWORD');`)
+	h := open(t, dir)
+	at := time.Unix(400, 0)
+	if err := h.Save(&Command{Text: "new", StartedAt: at, Output: strings.Repeat("NEW-PASSWORD ", 2000)}); err != nil {
+		t.Fatal(err)
+	}
+	if err := h.Ask(&Turn{Conversation: "a", Prompt: "1", Question: "ASK-PASSWORD", AskedAt: at}); err != nil {
+		t.Fatal(err)
+	}
+	for _, secret := range []string{"OLD-PASSWORD", "NEW-PASSWORD", "ASK-PASSWORD"} {
+		found, err := h.Find(secret)
+		if err != nil || len(found) != 1 {
+			t.Fatalf("%s: 찾은 기록 %d개(오류 %v)", secret, len(found), err)
+		}
+		if len(leftover(t, dir, secret)) == 0 {
+			t.Fatalf("%s: 지우기 전에는 파일에 있어야 한다", secret)
+		}
+		if err := h.Delete(found[0]); err != nil {
+			t.Fatal(err)
+		}
+		if files := leftover(t, dir, secret); len(files) > 0 {
+			t.Errorf("%s: 지웠는데 %v에 남아 있다", secret, files)
+		}
+	}
+	if got := len(find(t, h, "")); got != 2 {
+		t.Errorf("다른 기록이 %d개, 기대한 값 2개", got)
+	}
+}
+
+func TestDeleteSession(t *testing.T) {
+	h := open(t, t.TempDir())
+	at := time.Unix(100, 0)
+	closed, opened := &Session{StartedAt: at, EndedAt: at}, &Session{StartedAt: at}
+	for _, s := range []*Session{closed, opened} {
+		if err := h.SaveSession(s); err != nil {
+			t.Fatal(err)
+		}
+		if err := h.Save(&Command{SessionID: s.ID, Text: "ls", StartedAt: at}); err != nil {
+			t.Fatal(err)
+		}
+		if err := h.Ask(&Turn{SessionID: s.ID, Prompt: "1", AskedAt: at}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	sizes := func(want ...int) {
+		t.Helper()
+		for i, s := range []*Session{closed, opened} {
+			if size, err := h.SessionSize(s.ID); err != nil || size != want[i] {
+				t.Errorf("세션 %d의 기록이 %d개(오류 %v), 기대한 값 %d개", s.ID, size, err, want[i])
+			}
+		}
+	}
+	sizes(2, 2)
+	if err := h.DeleteSession(closed.ID); err != nil {
+		t.Fatal(err)
+	}
+	sizes(0, 2)
+	if err := h.DeleteSession(opened.ID); err != nil {
+		t.Fatal(err)
+	}
+	sizes(0, 0)
+	var left int64
+	if err := h.db.QueryRow(`SELECT id FROM sessions`).Scan(&left); err != nil || left != opened.ID {
+		t.Errorf("열려 있는 세션만 남아야 하는데 %d(오류 %v)", left, err)
+	}
+}
+
+// 실행 중에 지운 명령은 끝난 뒤에 되살아나거나, 그 번호를 물려받은 다른 칸의 명령을 덮어쓰면 안 된다.
+func TestDeleteWhileRunning(t *testing.T) {
+	h := open(t, t.TempDir())
+	at := time.Unix(100, 0)
+	running := &Command{SessionID: 1, Text: "running", StartedAt: at}
+	if err := h.Save(running); err != nil {
+		t.Fatal(err)
+	}
+	if err := h.Delete(Entry{Command: running}); err != nil {
+		t.Fatal(err)
+	}
+	other := &Command{SessionID: 2, Text: "other", StartedAt: at}
+	if err := h.Save(other); err != nil {
+		t.Fatal(err)
+	}
+	if other.ID != running.ID {
+		t.Fatalf("번호를 다시 쓰는 상황이어야 하는데 %d와 %d", running.ID, other.ID)
+	}
+	running.EndedAt, running.Exited, running.Output = at, true, "running의 출력"
+	if err := h.Save(running); err != nil {
+		t.Fatal(err)
+	}
+	found := find(t, h, "")
+	if len(found) != 1 || found[0].Text != "other" || !found[0].Running() {
+		t.Errorf("다른 칸의 명령이 달라졌다: %+v", found)
 	}
 }

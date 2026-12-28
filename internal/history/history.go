@@ -6,6 +6,8 @@ package history
 
 import (
 	"database/sql"
+	"errors"
+	"os"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -74,13 +76,14 @@ func (e Entry) Time() time.Time {
 // History는 명령과 대화의 기록이 담긴 SQLite 파일이다.
 type History struct {
 	db       *sql.DB
-	NewTurns bool // 이번에 처음으로 대화를 저장할 수 있게 됐다. 사용자에게 한 번 알려야 한다.
+	backup   string // 구조 0에서 바꿀 때 남긴 사본의 경로. 사본이 없을 수도 있다.
+	NewTurns bool   // 이번에 처음으로 대화를 저장할 수 있게 됐다. 사용자에게 한 번 알려야 한다.
 }
 
 // Open은 dir 폴더의 기록 파일을 연다. 파일이 없으면 만들고, 옛 구조면 사본을 남긴 뒤 새 구조로 바꾼다.
 func Open(dir string) (*History, error) {
 	// WAL과 대기 시간: 이 프로그램을 여러 창에서 켜도 서로 기다렸다가 저장한다.
-	db, err := sql.Open("sqlite3", filepath.Join(dir, "history.db")+"?_journal_mode=WAL&_busy_timeout=5000")
+	db, err := sql.Open("sqlite3", filepath.Join(dir, "history.db")+"?_journal_mode=WAL&_busy_timeout=5000&"+wipe)
 	if err != nil {
 		return nil, err
 	}
@@ -89,7 +92,7 @@ func Open(dir string) (*History, error) {
 		db.Close()
 		return nil, err
 	}
-	return &History{db: db, NewTurns: from < 2}, nil
+	return &History{db: db, backup: filepath.Join(dir, backupName), NewTurns: from < 2}, nil
 }
 
 func (h *History) Close() error { return h.db.Close() }
@@ -107,12 +110,13 @@ func (h *History) SaveSession(s *Session) error {
 // Save는 명령을 저장한다. 처음이면 새로 만들어 ID를 채우고, 이미 저장한 것이면 고친다.
 func (h *History) Save(c *Command) error {
 	exitCode := sql.NullInt64{Int64: int64(c.ExitCode), Valid: c.Exited}
+	session := sql.NullInt64{Int64: c.SessionID, Valid: c.SessionID != 0}
 	if c.ID != 0 {
-		_, err := h.db.Exec(`UPDATE commands SET ended_at = ?, exit_code = ?, output = ? WHERE id = ?`,
-			seconds(c.EndedAt), exitCode, Clean(c.Output), c.ID)
+		// 실행 중에 지운 명령이면 고칠 것이 없다. SQLite는 지운 번호를 다른 칸의 새 명령에 다시 쓸 수 있어서 세션도 견준다.
+		_, err := h.db.Exec(`UPDATE commands SET ended_at = ?, exit_code = ?, output = ? WHERE id = ? AND session_id IS ?`,
+			seconds(c.EndedAt), exitCode, Clean(c.Output), c.ID, session)
 		return err
 	}
-	session := sql.NullInt64{Int64: c.SessionID, Valid: c.SessionID != 0}
 	return h.insert(&c.ID, `INSERT INTO commands (session_id, text, directory, started_at, ended_at, exit_code, output)
 		VALUES (?, ?, ?, ?, ?, ?, ?)`,
 		session, Clean(c.Text), Clean(c.Directory), seconds(c.StartedAt), seconds(c.EndedAt), exitCode, Clean(c.Output))
@@ -127,19 +131,12 @@ func (h *History) Ask(t *Turn) error {
 }
 
 // Answer는 대화 번호와 질문 번호가 같은 마지막 질문에 답변을 채운다. Claude가 답을 고쳐 다시 끝내면 새 답변으로 바꾼다.
-// 질문을 저장하지 못했으면 답변만이라도 새로 저장한다.
+// 질문의 기록이 없으면 답변도 저장하지 않는다. 시크릿 모드에서 물었거나, 그사이 사용자가 지운 질문이기 때문이다.
 func (h *History) Answer(t *Turn) error {
-	result, err := h.db.Exec(`UPDATE turns SET answered_at = ?, answer = ?
+	_, err := h.db.Exec(`UPDATE turns SET answered_at = ?, answer = ?
 		WHERE id = (SELECT max(id) FROM turns WHERE conversation_id = ? AND prompt_id = ?)`,
 		seconds(t.AnsweredAt), Clean(t.Answer), t.Conversation, t.Prompt)
-	if err != nil {
-		return err
-	}
-	if found, err := result.RowsAffected(); err != nil || found > 0 {
-		return err
-	}
-	t.AskedAt = t.AnsweredAt
-	return h.Ask(t)
+	return err
 }
 
 func (h *History) insert(id *int64, query string, values ...any) error {
@@ -148,6 +145,76 @@ func (h *History) insert(id *int64, query string, values ...any) error {
 		return err
 	}
 	*id, err = result.LastInsertId()
+	return err
+}
+
+// wipe는 지운 내용이 있던 자리를 0으로 덮어쓰게 하는 설정이다. 이것이 없으면 지워도 파일 안에 글자가 남는다.
+const wipe = "_secure_delete=on"
+
+// Delete는 기록 하나를 지운다. 되돌릴 수 없다.
+func (h *History) Delete(e Entry) error {
+	if e.Turn != nil {
+		return h.erase(e.Turn.ID, `DELETE FROM turns WHERE id = ?`)
+	}
+	if e.Command.SessionID == 0 {
+		if err := h.deleteFromBackup(e.Command.ID); err != nil {
+			return err
+		}
+	}
+	return h.erase(e.Command.ID, `DELETE FROM commands WHERE id = ?`)
+}
+
+// DeleteSession은 한 칸에서 한 일을 모두 지운다. 칸이 아직 열려 있으면 앞으로 할 일을 적어야 하므로 세션 자체는 남긴다.
+func (h *History) DeleteSession(id int64) error {
+	return h.erase(id,
+		`DELETE FROM commands WHERE session_id = ?`,
+		`DELETE FROM turns WHERE session_id = ?`,
+		`DELETE FROM sessions WHERE id = ? AND ended_at IS NOT NULL`)
+}
+
+// SessionSize는 세션에 든 기록의 수다.
+func (h *History) SessionSize(id int64) (size int, err error) {
+	err = h.db.QueryRow(`SELECT (SELECT count(*) FROM commands WHERE session_id = ?1) + (SELECT count(*) FROM turns WHERE session_id = ?1)`, id).Scan(&size)
+	return size, err
+}
+
+// erase는 지우는 문장을 한꺼번에 실행하고, 지운 내용이 파일에 남지 않게 한다.
+func (h *History) erase(id int64, statements ...string) error {
+	tx, err := h.db.Begin()
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+	for _, statement := range statements {
+		if _, err := tx.Exec(statement, id); err != nil {
+			return err
+		}
+	}
+	if err := tx.Commit(); err != nil {
+		return err
+	}
+	// 최근에 쓴 내용은 history.db-wal에도 들어 있다. 본 파일로 옮기고 비운다.
+	var busy, inLog, moved int
+	if err := h.db.QueryRow(`PRAGMA wal_checkpoint(TRUNCATE)`).Scan(&busy, &inLog, &moved); err != nil {
+		return err
+	}
+	if busy != 0 {
+		return errors.New("목록에서는 지웠지만 다른 프로그램이 기록 파일을 쓰고 있어서, 파일 안에 내용이 남아 있을 수 있어요")
+	}
+	return nil
+}
+
+// deleteFromBackup은 옛 기록을 지울 때 사본에서도 지운다. 구조를 바꿀 때 번호를 그대로 옮겼으므로 번호가 같다.
+func (h *History) deleteFromBackup(id int64) error {
+	if _, err := os.Stat(h.backup); errors.Is(err, os.ErrNotExist) {
+		return nil
+	}
+	db, err := sql.Open("sqlite3", h.backup+"?_busy_timeout=5000&"+wipe)
+	if err != nil {
+		return err
+	}
+	defer db.Close()
+	_, err = db.Exec(`DELETE FROM commands WHERE id = ?`, id)
 	return err
 }
 

@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"charm.land/cvt"
+	"github.com/charmbracelet/x/ansi"
 
 	"exgo/internal/claude"
 	"exgo/internal/history"
@@ -214,8 +215,10 @@ func TestAddPaneAfterLastOneCloses(t *testing.T) {
 }
 
 // 칸이 닫히는 동안 창 크기가 바뀌어도, 이미 닫힌 칸을 만지면 안 된다. go test -race로 돌려야 잡을 수 있다.
+//
+// macOS의 /bin/sh(bash 3.2)는 크기가 쉴 새 없이 바뀌면 가끔 강제로 종료돼서, 닫지 않은 칸까지 닫힌다. 그래서 zsh로 한다.
 func TestResizeWhileClosing(t *testing.T) {
-	a := startApp(t, 80)
+	a := startZsh(t)
 	for range 10 {
 		a.addPane()
 		a.send([]byte("exit\r"))
@@ -273,10 +276,12 @@ func TestCommandKeys(t *testing.T) {
 	moved := func(a *app) bool { return a.focus == 1 && paneCount(a) == 2 }
 	added := func(a *app) bool { return paneCount(a) == 3 }
 	left := func(a *app) bool { return len(a.leave) == 1 }
+	secret := func(a *app) bool { return strings.Contains(a.notice, "원래 기록하지 않아요") } // sh에서는 켤 것이 없다
 	for key, worked := range map[string]func(*app) bool{
 		"\x1b[C": moved, "\x1bOC": moved, "\x1b[1;5C": moved,
 		"n": added, "N": added, "ㅜ": added, "\x0e": added,
 		"/": (*app).searching, "\x1f": (*app).searching,
+		"p": secret, "P": secret, "ㅔ": secret, "ㅖ": secret, "\x10": secret,
 		"d": left, "D": left, "ㅇ": left, "\x04": left,
 	} {
 		a := startApp(t, 80)
@@ -461,6 +466,7 @@ echo "$*" >> "` + calls + `"
 dir=$(dirname "$2")
 send() { printf '{"hook_event_name":"%s","session_id":"talk","prompt_id":"%s","cwd":"/work","prompt":"질문 %s","last_assistant_message":"배포 %s"}' "$1" "$3" "$3" "$3" | "$dir/exgo-hook" hook "$dir"; }
 send UserPromptSubmit $3 $3
+[ "$4" = wait ] && read line
 [ "$4" = stop ] || send Stop $3 $3
 `
 	if err := os.WriteFile(filepath.Join(bin, "claude"), []byte(fake), 0o700); err != nil {
@@ -513,14 +519,31 @@ send UserPromptSubmit $3 $3
 		t.Errorf("답변에 든 두 글자 낱말로 대화 하나를 찾아야 하는데 %d개(오류 %v)", len(found), err)
 	}
 
+	// 시크릿 모드에서 묻거나 답한 것은 저장하지 않는다. 물은 뒤에 모드를 꺼도 그 답변은 저장하지 않는다.
+	keys := keyboard{app: a}
+	secret := commandKey + "p"
+	keys.press([]byte(secret))
+	a.send([]byte("claude three wait\r"))
+	waitFor(t, "세 번째 claude가 켜져야 한다", func() bool {
+		text, _ := os.ReadFile(calls)
+		return strings.Contains(string(text), "three")
+	})
+	time.Sleep(300 * time.Millisecond) // 질문이 서버에 닿을 때까지
+	keys.press([]byte(secret))
+	a.send([]byte("\recho again\r"))
+	waitFor(t, "시크릿 모드를 끄면 다시 저장돼야 한다", func() bool { return recorded(t, a, "echo again").Exited })
+	if found, err := a.history.Find("three"); err != nil || len(found) != 0 {
+		t.Errorf("시크릿 모드에서 한 일이 %d개 저장됐다(오류 %v)", len(found), err)
+	}
+
 	// 기록하지 않는 두 경우에는 사용자가 넘긴 인자만 그대로 가야 한다.
 	text, err := os.ReadFile(calls)
 	if err != nil {
 		t.Fatal(err)
 	}
 	lines := strings.Split(strings.TrimSpace(string(text)), "\n")
-	if want := []string{"hidden", "--settings mine"}; !slices.Equal(lines[len(lines)-2:], want) {
-		t.Errorf("기록하지 않는 claude가 받은 인자가 %q, 기대한 값 %q", lines[len(lines)-2:], want)
+	if want := []string{"hidden", "--settings mine"}; len(lines) != 5 || !slices.Equal(lines[2:4], want) {
+		t.Errorf("claude가 받은 인자가 %q, 가운데 둘의 기대한 값 %q", lines, want)
 	}
 }
 
@@ -536,5 +559,97 @@ func TestGreetOnce(t *testing.T) {
 	a.greet()
 	if a.notice != "" {
 		t.Errorf("두 번째에도 알림이 나왔다: %q", a.notice)
+	}
+}
+
+// 시크릿 모드에서 실행한 명령은 저장하지 않는다. 켜기 전에 시작한 명령은 켜기 전까지의 출력만 저장한다.
+func TestSecretCommands(t *testing.T) {
+	a := startZsh(t)
+	keys := keyboard{app: a}
+	shows := func(text string) func() bool {
+		return func() bool {
+			a.mu.Lock()
+			defer a.mu.Unlock()
+			return strings.Contains(a.panes[0].Screen.Render(), "\n"+text)
+		}
+	}
+	a.send([]byte("echo before; read; echo after\r"))
+	waitFor(t, "첫 출력이 나와야 한다", shows("before"))
+	keys.press([]byte(commandKey + "p"))
+	if a.notice != secretGuide {
+		t.Errorf("시크릿 모드를 켰을 때의 알림이 %q", a.notice)
+	}
+	keys.press([]byte("\r"))
+	if label := a.label(0); !strings.Contains(label, "시크릿") {
+		t.Errorf("시크릿 모드인 칸의 안내가 %q", label)
+	}
+	if label := a.label(1); strings.Contains(label, "시크릿") {
+		t.Errorf("옆 칸은 시크릿 모드가 아닌데 안내가 %q", label)
+	}
+	waitFor(t, "켜기 전에 시작한 명령도 끝은 저장돼야 한다", func() bool {
+		return recorded(t, a, "echo before; read; echo after").Exited
+	})
+	output, err := a.history.Output(recorded(t, a, "echo before; read; echo after").ID)
+	if err != nil || output != "before" {
+		t.Errorf("저장된 출력이 %q(오류 %v), 기대한 값 \"before\"", output, err)
+	}
+
+	a.send([]byte("echo hidden; read\r"))
+	waitFor(t, "숨길 명령이 실행돼야 한다", shows("hidden"))
+	keys.press([]byte(commandKey + "p" + "\r")) // 명령이 끝나기 전에 끈다
+	a.send([]byte("echo shown\r"))
+	waitFor(t, "끈 뒤의 명령은 저장돼야 한다", func() bool { return recorded(t, a, "echo shown").Exited })
+	if found, err := a.history.Find("hidden"); err != nil || len(found) != 0 {
+		t.Errorf("시크릿 모드에서 실행한 명령이 %d개 저장됐다(오류 %v)", len(found), err)
+	}
+}
+
+func TestDeleteInSearch(t *testing.T) {
+	a := startApp(t, 80)
+	at := time.Unix(100, 0)
+	for _, c := range []*history.Command{
+		{SessionID: 77, Text: "one", StartedAt: at, Exited: true},
+		{SessionID: 77, Text: "two", StartedAt: at, Exited: true},
+		{SessionID: 77, Text: "three", StartedAt: at, Exited: true},
+		{SessionID: 88, Text: "other", StartedAt: at, Exited: true},
+	} {
+		if err := a.history.Save(c); err != nil {
+			t.Fatal(err)
+		}
+	}
+	keys := keyboard{app: a}
+	press := func(key, when string, want ...string) {
+		t.Helper()
+		keys.press([]byte(key))
+		var got []string
+		for _, e := range a.search.found {
+			got = append(got, e.Command.Text)
+		}
+		if !slices.Equal(got, want) {
+			t.Fatalf("%s: 남은 기록이 %q, 기대한 값 %q", when, got, want)
+		}
+	}
+	const down, del = "\x1b[B", "\x04"
+	press(commandKey+"/", "열었을 때", "other", "three", "two", "one")
+	press(down+del, "묻기만 했을 때", "other", "three", "two", "one")
+	lines, _ := a.search.draw(80, 24)
+	if help := lines[len(lines)-1]; !strings.Contains(help, "A 이 칸 전체 3개 · Esc 취소") {
+		t.Errorf("무엇을 지울지 다 보여야 하는데 %q", help)
+	}
+	press("\x1b", "Esc로 취소했을 때", "other", "three", "two", "one")
+	press(del+"x", "다른 키를 눌렀을 때", "other", "three", "two", "one")
+	press(del+"\r", "하나만 지웠을 때", "other", "two", "one")
+	press("\r"+del+"a", "읽다가 세션을 지웠을 때", "other")
+	press(del+"a", "세션에 기록이 하나뿐일 때 A", "other")
+	press(del+"\r", "마지막 기록을 지웠을 때")
+	press(del+"\r", "지울 것이 없을 때")
+}
+
+// 안내가 너비 80글자인 창에서 잘리면 안 된다. 맨 앞에 빈칸이 하나 붙는다.
+func TestGuidesFit(t *testing.T) {
+	for _, guide := range []string{commandGuide, resizeGuide, secretGuide, greeting} {
+		if width := ansi.StringWidth(guide) + 1; width > 80 {
+			t.Errorf("너비 %d: %s", width, guide)
+		}
 	}
 }

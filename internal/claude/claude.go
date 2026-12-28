@@ -124,6 +124,9 @@ func parse(input io.Reader) (*message.Claude, error) {
 	if err := json.NewDecoder(input).Decode(&event); err != nil {
 		return nil, err
 	}
+	if event.PromptID == "" { // 짝을 모르면 시크릿 모드에서 물은 답변이 다른 질문에 붙을 수 있다.
+		return nil, errors.New("질문 번호가 없어요. Claude Code를 새 버전으로 바꿔 주세요")
+	}
 	news := &message.Claude{Conversation: event.SessionID, Prompt: event.PromptID, Directory: event.Directory}
 	switch event.Name {
 	case "UserPromptSubmit":

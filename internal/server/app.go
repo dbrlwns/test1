@@ -28,9 +28,11 @@ const (
 
 	// commandGuide는 Ctrl+B를 누르면 맨 아랫줄에 나온다. macOS가 Ctrl+←와 Ctrl+→를 가로채서
 	// 이 프로그램까지 오지 않으므로, 손을 떼라는 말을 맨 앞에 둔다.
-	commandGuide = "Ctrl 떼고 ← → 이동, N 새 칸, W 닫기, R 크기, / 검색, D 화면만 닫기"
+	commandGuide = "Ctrl 떼고 ← → 이동, N 새 칸, W 닫기, R 크기, P 시크릿, / 검색, D 화면만 닫기"
 	// resizeGuide는 크기를 조절하는 동안 맨 아랫줄에 나온다.
 	resizeGuide = "크기 조절: → 넓게, ← 좁게, = 모두 똑같이, Enter 끝내기"
+	// secretGuide는 시크릿 모드를 켜면 나온다. 다른 프로그램이 따로 남기는 기록까지 막아 준다고 오해하면 안 된다.
+	secretGuide = "시크릿: exGo에는 저장하지 않아요. Claude와 zsh가 따로 남기는 기록은 그대로예요."
 	// greeting은 Claude 대화를 처음 기록하게 됐을 때 한 번 나온다.
 	greeting = "명령과 Claude 대화를 이 컴퓨터에만 저장해요. 보려면 Ctrl+B 떼고 /"
 )
@@ -152,11 +154,12 @@ func (a *app) setProblem(err error) {
 func (a *app) saveClaude(news *message.Claude) {
 	turn := &history.Turn{Conversation: news.Conversation, Prompt: news.Prompt, Directory: news.Directory}
 	a.mu.Lock()
-	for _, p := range a.panes {
-		if p.Key == news.Pane {
-			turn.SessionID = p.Session
-		}
+	i := slices.IndexFunc(a.panes, func(p *pane.Pane) bool { return p.Key == news.Pane })
+	if i < 0 || a.panes[i].Private() { // 모르는 칸이면 시크릿 모드였는지 알 수 없으니 저장하지 않는다.
+		a.mu.Unlock()
+		return
 	}
+	turn.SessionID = a.panes[i].Session
 	a.mu.Unlock()
 
 	var err error
@@ -226,6 +229,26 @@ func (a *app) closePane(asked *pane.Pane) *pane.Pane {
 	}
 	p.Hangup()
 	return nil
+}
+
+// toggleSecret은 선택된 칸의 시크릿 모드를 켜고 끈다.
+func (a *app) toggleSecret() {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	defer a.requestDraw()
+	if len(a.panes) == 0 {
+		return
+	}
+	p := a.panes[a.focus]
+	p.SetPrivate(!p.Private())
+	switch {
+	case !p.Records():
+		a.notice = "이 칸은 zsh가 아니라서 원래 기록하지 않아요."
+	case p.Private():
+		a.notice = secretGuide
+	default:
+		a.notice = "시크릿 모드를 껐어요. 지금부터 다시 기록해요."
+	}
 }
 
 // remove는 셸이 끝난 칸을 없애고 남은 칸을 넓힌다.
@@ -478,7 +501,12 @@ func (a *app) label(i int) string {
 			text = " 기록 저장 실패: " + a.problem
 		} else if !a.panes[i].Records() {
 			text = " 지금 이 칸 · zsh가 아니라 기록 안 함"
+		} else if a.panes[i].Private() {
+			text = " 이 칸은 기록 안 함"
 		}
+	}
+	if a.panes[i].Private() {
+		text = " 시크릿 ·" + text
 	}
 	return style + fit(text, a.panes[i].Screen.Width()) + ansi.ResetStyle
 }
@@ -582,6 +610,8 @@ func (k *keyboard) command(key string) {
 		a.addPane()
 	case "w", "W", "ㅈ", "ㅉ", "\x17":
 		k.asked = a.closePane(asked)
+	case "p", "P", "ㅔ", "ㅖ", "\x10":
+		a.toggleSecret()
 	case "r", "R", "ㄱ", "ㄲ", "\x12":
 		k.resizing = true
 	case "/", "\x1f":

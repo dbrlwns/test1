@@ -117,12 +117,17 @@ cd level0 && go test -run 'TestSplit/세_칸' ./16_testing
 메인 프로젝트에만 있는 것:
 
 - 세션은 칸 하나가 열려서 닫힐 때까지다. `watch`가 만들고 닫는다. 마지막 칸을 빼면 서버가 끝나므로, 저장은 `remove`보다 먼저 한다.
-- 명령은 시작할 때와 끝날 때 두 번 저장한다. `Update`가 같은 `*history.Command`를 두 번 돌려주고, `Save`는 `ID`가 0이면 넣고 아니면 고친다. 잠금을 푼 채 저장하므로 그 내용은 `watch` 고루틴만 만진다. 그래서 `Hangup`은 명령을 고치지 않고 `recorder.closing`에 출력만 떼어 둔다.
+- 명령은 시작할 때와 끝날 때 두 번 저장한다. `Update`가 같은 `*history.Command`를 두 번 돌려주고, `Save`는 `ID`가 0이면 넣고 아니면 고친다. 잠금을 푼 채 저장하므로 그 내용은 `watch` 고루틴만 만진다. 그래서 `Hangup`과 `SetPrivate`은 명령을 고치지 않고 `recorder.keep`으로 출력만 떼어 둔다.
 - `exit_code`가 NULL이면 끝을 보지 못한 명령이다. `ended_at`까지 NULL이면 실행 중이고, 있으면 중단된 것이다. 옛 기록은 끝났어도 `ended_at`이 NULL이다.
 - Claude와 나눈 대화는 Claude Code의 훅(`UserPromptSubmit`, `Stop`)으로 받는다. Claude가 별도 화면을 써서 화면 표에서는 꺼낼 수 없다. `hooks.zsh`의 `claude` 함수가 `--settings`로 훅을 더한다. `--settings`는 마지막 것만 적용되므로, 사용자가 직접 넘기면 더하지 않는다.
 - 훅은 실행 파일의 사본(`exgo-hook`)을 부른다. `go run`의 파일은 사라질 수 있고, 서버와 같은 코드여야 하기 때문이다. 훅은 아무것도 출력하지 않고 늘 성공으로 끝나야 한다. `UserPromptSubmit`의 출력은 Claude의 대화에 들어가고, 실패하면 질문이 막힐 수 있다.
 - `internal/server`와 `internal/claude`의 테스트는 `TestMain`이 `hook`을 받아 자기 자신을 훅으로 쓴다. `Install`을 부르는 테스트를 다른 패키지에 만들면 거기에도 `TestMain`이 있어야 한다.
 - 답변을 중단하면 아무 훅도 오지 않는다. 그래서 `answered_at`이 NULL이면 답하는 중인지 중단됐는지 알 수 없다.
+- 시크릿 모드에서 시작한 명령은 `recorder.hidden`으로 표시해서, 도중에 모드를 꺼도 저장하지 않는다. `Running`은 그대로 알아야 하므로(닫기 전에 묻는다) `running`에는 넣는다.
+- `Answer`는 질문의 기록이 없으면 아무것도 저장하지 않는다. 시크릿 모드에서 물었거나 사용자가 지운 질문의 답변이 남지 않게 하는 장치이므로, 답변만 따로 넣는 코드를 더하지 않는다.
+- 지울 때는 `erase`를 거친다. `_secure_delete`와 `wal_checkpoint(TRUNCATE)`가 없으면 지운 글자가 파일에 남는다. 구조 0에서 온 기록은 사본 `history-v0.db`에서도 지운다. 기록을 다른 곳에 더 복사하는 기능을 만들면 거기서도 지워야 한다.
+- SQLite는 지운 번호를 다시 쓴다. 실행 중에 지운 명령이 다른 칸의 새 명령을 덮어쓰지 않도록, `Save`는 번호와 함께 세션도 견준다.
+- 테스트에서 크기를 쉴 새 없이 바꿀 때는 zsh를 쓴다. macOS의 `/bin/sh`(bash 3.2)는 그러면 가끔 강제로 종료된다(exGo 없이도 160번 중 4번).
 - `CloseLeftovers`는 열린 칸이 없을 때(서버가 켜질 때)만 부른다. 다른 때 부르면 실행 중인 명령까지 중단된 것으로 바뀐다.
 
 ### 서버와 클라이언트 (메인 프로젝트, level4)

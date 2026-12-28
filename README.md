@@ -12,7 +12,8 @@ cd ~/Desktop/exGo && go run .
 | Ctrl+B를 눌렀다 뗀 뒤 `W` | 지금 칸 닫기. 실행 중인 명령이 있으면 먼저 물어봐요 |
 | Ctrl+B를 눌렀다 뗀 뒤 ← → | 칸 옮기기 |
 | Ctrl+B를 눌렀다 뗀 뒤 `R` | 칸 크기 조절. → 넓게, ← 좁게, `=` 모두 똑같이, Enter 끝내기 |
-| Ctrl+B를 눌렀다 뗀 뒤 `/` | 기록 검색 |
+| Ctrl+B를 눌렀다 뗀 뒤 `P` | 지금 칸의 시크릿 모드 켜고 끄기. 켠 동안에는 기록하지 않아요 |
+| Ctrl+B를 눌렀다 뗀 뒤 `/` | 기록 검색. 목록에서 Ctrl+D를 누르면 지울 수 있어요 |
 | Ctrl+B를 눌렀다 뗀 뒤 `D` | 화면만 닫기. 셸은 뒤에서 계속 돌아요 |
 | 같은 명령을 다시 실행 | 이어서 보기 |
 | `exit` 입력 | 이것도 지금 칸 닫기. 칸을 모두 닫으면 완전히 끝나요 |
@@ -146,11 +147,24 @@ Claude Code에는 정해진 순간에 다른 프로그램을 불러 주는 "훅"
 이런 대화는 저장하지 않아요.
 
 - zsh가 아닌 셸에서 켠 Claude
+- 시크릿 모드인 칸에서 묻거나 답한 대화
 - 빈칸을 먼저 치고 ` claude`로 켠 Claude
 - `--settings`를 직접 넘긴 Claude. Claude Code가 설정을 하나만 받아서, 내가 넘긴 것을 따라요.
 - `/Users/…/claude`처럼 경로로 켰거나, 다른 스크립트가 켠 Claude
 
 답변은 마지막에 정리한 글만 저장해요. 도중에 쓴 글과 도구를 쓴 내용은 저장하지 않아요. 저장하지 못한 이유는 기록 폴더의 `server.log`에 남아요.
+
+## 시크릿 모드와 기록 지우기
+
+**시크릿 모드**는 앞으로 할 일을 저장하지 않게 해요. 칸마다 따로 켜고, 켠 칸의 아랫줄에는 "시크릿"이라고 나와요. `toggleSecret`이 켜고 꺼요.
+
+- 켜기 전에 시작한 명령은 켜기 전까지의 출력만 저장해요.
+- 켠 동안 시작한 명령이나 질문은, 끝나기 전에 시크릿 모드를 꺼도 저장하지 않아요.
+- exGo의 기록만 막아요. Claude Code와 zsh가 따로 남기는 기록은 그대로예요.
+
+**지우기**는 이미 저장한 것을 없애요. 검색 화면에서 Ctrl+D를 누르면 하나만 지울지, 그 칸에서 한 일을 모두 지울지 물어봐요. `history`의 `Delete`와 `DeleteSession`이 지워요.
+
+SQLite는 보통 지운 글자를 파일 안에 그대로 남겨 두고 "빈자리"라고만 적어요. exGo는 그 자리를 0으로 덮어써서, 파일을 뒤져도 나오지 않게 해요. 옛 기록이면 사본(`history-v0.db`)에서도 지워요.
 
 ## 새 기능은 어디에 넣나
 
@@ -163,6 +177,7 @@ Claude Code에는 정해진 순간에 다른 프로그램을 불러 주는 "훅"
 | 안내 줄의 글자 바꾸기 | `server/app.go`의 `label`, `commandGuide`, `resizeGuide` |
 | 검색 화면 바꾸기 | `server/search.go` |
 | Claude에게서 받는 소식 바꾸기 | `claude/claude.go`의 `Install`, `parse`, `server/app.go`의 `saveClaude` |
+| 저장하지 않을 때를 바꾸기 | `pane/pane.go`의 `SetPrivate`, `pane/record.go`의 `mark`, `server/app.go`의 `saveClaude` |
 | 저장하는 내용 바꾸기 | `history/history.go`, 표의 구조는 `history/schema.go` |
 | 화면 담당과 서버가 새로운 것을 주고받기 | `message/message.go`의 `Request`, `Reply` |
 

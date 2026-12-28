@@ -108,6 +108,21 @@ func (p *Pane) Records() bool { return p.recorder != nil }
 // Running은 이 칸에서 명령이 실행 중인지 알려 준다. 기록하지 않는 명령(zsh가 아니거나 빈칸으로 시작한 명령)은 알 수 없다.
 func (p *Pane) Running() bool { return p.recorder != nil && p.recorder.running != nil }
 
+// Private은 이 칸이 시크릿 모드인지 알려 준다.
+func (p *Pane) Private() bool { return p.recorder != nil && p.recorder.private }
+
+// SetPrivate은 시크릿 모드를 켜고 끈다. 켜면 그 순간부터 하는 일을 저장하지 않는다.
+// 이미 실행 중이던 명령은 켜기 전까지의 출력만 저장한다. 기록하지 않는 칸에서는 아무 일도 하지 않는다.
+func (p *Pane) SetPrivate(on bool) {
+	if p.recorder == nil {
+		return
+	}
+	if on {
+		p.recorder.keep()
+	}
+	p.recorder.private = on
+}
+
 // Place는 칸을 창의 x열에 놓고 크기를 맞춘다.
 func (p *Pane) Place(x, width, height int) {
 	p.X = x
@@ -121,11 +136,10 @@ func (p *Pane) Place(x, width, height int) {
 // Hangup은 셸에 터미널이 닫혔다고 알린다. 셸은 실행 중인 명령과 함께 끝나고, 그러면 Read가 오류를 돌려준다.
 // bash는 막 켜지는 동안 이 신호를 놓칠 때가 있어서, 1초가 지나도 끝나지 않으면 강제로 끝낸다.
 func (p *Pane) Hangup() {
-	if p.Running() && p.recorder.closing == nil {
-		// 신호를 받은 셸은 "zsh: hangup"처럼 출력이 아닌 말을 남기므로, 지금까지의 출력을 떼어 둔다.
-		// 명령의 내용은 다른 고루틴이 저장하는 중일 수 있어서 여기서 고치지 않고, Stop이 적는다.
-		output := p.recorder.output()
-		p.recorder.closing = &output
+	if p.Running() {
+		// 신호를 받은 셸은 "zsh: hangup"처럼 출력이 아닌 말을 남기므로, 지금까지의 출력만 저장한다.
+		p.recorder.keep()
+		p.recorder.closing = true
 	}
 	p.shell.Process.Signal(syscall.SIGHUP)
 	time.AfterFunc(time.Second, func() { p.shell.Process.Kill() })

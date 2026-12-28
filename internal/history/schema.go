@@ -15,6 +15,9 @@ import (
 //	2  Claude와 나눈 대화를 저장한다
 const version = 2
 
+// backupName은 구조 0에서 바꾸기 전에 남기는 사본의 이름이다.
+const backupName = "history-v0.db"
+
 // 이미 만들어진 파일과 어긋나지 않도록, 아래 구조는 고치지 않고 다음 번호를 더한다.
 const schema1 = `
 CREATE TABLE sessions (
@@ -91,7 +94,7 @@ func toSchema1(db *sql.DB, dir string) (steps []string, err error) {
 	if !old {
 		return []string{schema1}, nil
 	}
-	if err := backup(db, filepath.Join(dir, "history-v0.db")); err != nil {
+	if err := backup(db, filepath.Join(dir, backupName)); err != nil {
 		return nil, fmt.Errorf("옛 기록의 사본을 만들지 못했어요: %w", err)
 	}
 	return []string{

@@ -49,7 +49,10 @@ type recorder struct {
 	running *history.Command   // 지금 실행 중인 명령
 	marking bool               // 바로 다음에 오는 "여기부터 출력" 표시가 우리 셸의 것이다
 	unsaved []*history.Command // 시작했거나 끝나서 저장해야 하는 명령
-	closing *string            // 명령이 실행 중인 칸을 닫을 때, 닫기 직전까지의 출력
+	private bool               // 시크릿 모드. 지금부터 하는 일은 저장하지 않는다
+	hidden  bool               // 실행 중인 명령이 시크릿 모드에서 시작했다. 도중에 모드를 꺼도 저장하지 않는다
+	kept    *string            // 비어 있지 않으면, 실행 중인 명령의 출력은 여기까지만 저장한다
+	closing bool               // 칸을 닫는 중이라, 셸이 끝났다고 알려도 듣지 않는다
 }
 
 func newRecorder(screen *cvt.Emulator) *recorder {
@@ -89,10 +92,13 @@ func (r *recorder) mark(data []byte) bool {
 		directory, err2 := base64.StdEncoding.DecodeString(fields[4])
 		if err1 == nil && err2 == nil {
 			r.running = &history.Command{Text: string(text), Directory: string(directory), StartedAt: time.Now()}
-			r.unsaved = append(r.unsaved, r.running)
+			r.hidden, r.kept = r.private, nil
+			if !r.hidden {
+				r.unsaved = append(r.unsaved, r.running)
+			}
 			r.marking = true
 		}
-	case fields[2] == "end" && r.running != nil && r.closing == nil:
+	case fields[2] == "end" && r.running != nil && !r.closing:
 		r.running.ExitCode, _ = strconv.Atoi(fields[3])
 		r.running.Exited = true
 		r.end()
@@ -102,14 +108,22 @@ func (r *recorder) mark(data []byte) bool {
 
 // end는 실행 중인 명령에 끝난 시각과 지금까지의 출력을 적고, 저장할 목록에 넣는다.
 func (r *recorder) end() {
-	r.running.EndedAt = time.Now()
-	if r.closing != nil {
-		r.running.Output = *r.closing
-	} else {
-		r.running.Output = r.output()
+	if !r.hidden {
+		r.keep()
+		r.running.EndedAt = time.Now()
+		r.running.Output = *r.kept
+		r.unsaved = append(r.unsaved, r.running)
 	}
-	r.unsaved = append(r.unsaved, r.running)
 	r.running = nil
+}
+
+// keep은 실행 중인 명령의 출력을 지금까지 나온 것으로 정한다. 이미 정했으면 바꾸지 않는다.
+// 명령의 내용은 다른 고루틴이 저장하는 중일 수 있어서 여기서 고치지 않고, 끝날 때 end가 적는다.
+func (r *recorder) keep() {
+	if r.running != nil && r.kept == nil {
+		output := r.output()
+		r.kept = &output
+	}
 }
 
 // output은 명령을 입력한 줄 다음부터 커서까지, 화면 표에 남은 글자를 꺼낸다.
