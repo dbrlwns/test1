@@ -4,6 +4,7 @@
 //	server.go  화면 담당의 접속을 받고 그림을 보낸다
 //	app.go     키 입력을 칸에 나눠 주고, 칸들을 한 화면으로 합쳐 그린다
 //	search.go  검색 화면
+//	help.go    단축키 화면
 package server
 
 import (

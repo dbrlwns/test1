@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"math"
 	"os"
+	"os/exec"
 	"slices"
 	"strings"
 	"sync"
@@ -28,9 +29,14 @@ const (
 
 	// commandGuide는 Ctrl+B를 누르면 맨 아랫줄에 나온다. macOS가 Ctrl+←와 Ctrl+→를 가로채서
 	// 이 프로그램까지 오지 않으므로, 손을 떼라는 말을 맨 앞에 둔다.
-	commandGuide = "Ctrl 떼고 ← → 이동, N 새 칸, W 닫기, R 크기, P 시크릿, / 검색, D 화면만 닫기"
+	commandGuide = "Ctrl 떼고 ←→ 이동, N 새 칸, W 닫기, U 올려 보기, / 검색, D 화면만 닫기, ? 전체"
 	// resizeGuide는 크기를 조절하는 동안 맨 아랫줄에 나온다.
 	resizeGuide = "크기 조절: → 넓게, ← 좁게, = 모두 똑같이, Enter 끝내기"
+	// scrollGuide는 올려 보는 동안, selectGuide는 여러 줄을 고르는 동안 맨 아랫줄에 나온다.
+	scrollGuide = "↑↓ 한 줄 · U D 한 쪽 · Space 여러 줄 고르기 · Enter 복사 · Esc 끝내기"
+	selectGuide = "↑↓ U D 더 고르기 · Enter 고른 줄 복사 · Esc 고르기 취소"
+	// fullScreenGuide는 화면 전체를 쓰는 프로그램(Claude, vim)의 칸에서 나온다. 지나간 글은 그 프로그램만 갖고 있다.
+	fullScreenGuide = "지난 글은 Esc 누르고 fn+↑ · ↑↓ 줄 · Space 여러 줄 고르기 · Enter 복사"
 	// secretGuide는 시크릿 모드를 켜면 나온다. 다른 프로그램이 따로 남기는 기록까지 막아 준다고 오해하면 안 된다.
 	secretGuide = "시크릿: exGo에는 저장하지 않아요. Claude와 zsh가 따로 남기는 기록은 그대로예요."
 	// greeting은 Claude 대화를 처음 기록하게 됐을 때 한 번 나온다.
@@ -47,6 +53,7 @@ type app struct {
 	cols, rows int
 	drawn      []string // 지난번에 그린 줄들. 달라진 줄만 다시 그리려고 기억한다.
 	search     *search  // 검색 화면. 닫혀 있으면 nil
+	help       *help    // 단축키 화면. 닫혀 있으면 nil
 	problem    string   // 기록을 저장하지 못한 이유
 	notice     string   // 다음 키를 누를 때까지 맨 아랫줄에 보여 줄 말
 
@@ -446,13 +453,21 @@ func (a *app) frame() []byte {
 	}
 
 	if a.search != nil {
-		return a.searchFrame()
+		lines, cursor := a.search.draw(a.cols, a.rows)
+		return a.paintLines(lines, cursor, true)
+	}
+	if a.help != nil {
+		return a.paintLines(a.help.draw(a.cols, a.rows), 0, false)
 	}
 
 	rows := make([]string, a.rows)
 	rows[a.rows-1] = moveTo(0, a.rows-1) + ansi.EraseEntireLine // 구분선 자리까지 쓰는 notice가 남지 않게 한다.
 	for i, p := range a.panes {
-		for y, line := range strings.Split(p.Screen.Render(), "\n") {
+		lines := strings.Split(p.Screen.Render(), "\n")
+		if p.Scroll != nil {
+			lines = p.Scroll.Draw()
+		}
+		for y, line := range lines {
 			if i > 0 {
 				rows[y] += moveTo(p.X-1, y) + "│"
 			}
@@ -460,21 +475,36 @@ func (a *app) frame() []byte {
 		}
 		rows[a.rows-1] += moveTo(p.X, a.rows-1) + a.label(i)
 	}
-	if a.notice != "" { // 칸이 좁아도 읽을 수 있게 창 너비를 다 쓴다.
-		rows[a.rows-1] = moveTo(0, a.rows-1) + "\x1b[7m" + fit(" "+a.notice, a.cols) + ansi.ResetStyle
+	p := a.panes[a.focus]
+	guide := a.notice
+	if guide == "" && p.Scroll != nil {
+		guide = scrollHelp(p)
+	}
+	if guide != "" { // 칸이 좁아도 읽을 수 있게 창 너비를 다 쓴다.
+		rows[a.rows-1] = moveTo(0, a.rows-1) + "\x1b[7m" + fit(" "+guide, a.cols) + ansi.ResetStyle
 	}
 
-	p := a.panes[a.focus]
 	cursor := p.Screen.CursorPosition()
-	return a.paint(rows, p.X+cursor.X, cursor.Y, !p.Screen.CursorHidden(), p.Modes)
+	return a.paint(rows, p.X+cursor.X, cursor.Y, p.Scroll == nil && !p.Screen.CursorHidden(), p.Modes)
 }
 
-func (a *app) searchFrame() []byte {
-	rows, cursor := a.search.draw(a.cols, a.rows)
-	for y := range rows {
-		rows[y] = moveTo(0, y) + rows[y]
+// scrollHelp는 올려 보는 동안 맨 아랫줄에 보여 줄, 지금 누를 수 있는 키다.
+func scrollHelp(p *pane.Pane) string {
+	switch {
+	case p.Scroll.Selecting():
+		return selectGuide
+	case p.Screen.IsAltScreen():
+		return fullScreenGuide
 	}
-	return a.paint(rows, cursor, 0, true, nil)
+	return scrollGuide
+}
+
+// paintLines는 칸 대신 창 전체를 쓰는 화면(검색, 단축키)을 그린다. 커서는 첫 줄에 놓는다.
+func (a *app) paintLines(lines []string, cursor int, showCursor bool) []byte {
+	for y := range lines {
+		lines[y] = moveTo(0, y) + lines[y]
+	}
+	return a.paint(lines, cursor, 0, showCursor, nil)
 }
 
 // paint는 지난번과 달라진 줄만 그리고, 커서와 터미널 설정을 맞추는 신호를 만든다.
@@ -567,14 +597,21 @@ func (k *keyboard) press(data []byte) {
 			}
 			continue
 		}
-		if k.commandNext || a.searching() {
+		if k.commandNext || a.covered() || a.scrolling() {
 			var key string
 			key, data = firstKey(data)
-			if k.commandNext {
+			switch {
+			case k.commandNext:
 				k.commandNext = false
 				k.command(key)
-			} else {
-				a.searchKey(key)
+			case a.covered():
+				a.coverKey(key)
+			case key == commandKey: // 한 칸을 올려 둔 채로 옆 칸에서 일할 수 있어야 한다.
+				k.commandNext = true
+			case key == "\r":
+				a.copyScroll()
+			default:
+				a.scrollKey(key)
 			}
 			continue
 		}
@@ -619,6 +656,21 @@ func arrow(key string) int {
 	return 0
 }
 
+// vertical은 ↑와 PageUp이면 음수, ↓와 PageDown이면 양수, 다른 키면 0을 돌려준다. 크기는 넘길 줄 수다.
+func vertical(key string) int {
+	switch key {
+	case "\x1b[A", "\x1bOA":
+		return -1
+	case "\x1b[B", "\x1bOB":
+		return +1
+	case "\x1b[5~":
+		return -10
+	case "\x1b[6~":
+		return +10
+	}
+	return 0
+}
+
 // command는 Ctrl+B 다음에 누른 키를 처리한다. 한글 입력 상태에서 누른 키("ㅜ")와
 // Ctrl을 떼지 않고 누른 키(Ctrl+N은 "\x0e")도 같은 키로 받는다.
 func (k *keyboard) command(key string) {
@@ -637,6 +689,13 @@ func (k *keyboard) command(key string) {
 		a.toggleSecret()
 	case "r", "R", "ㄱ", "ㄲ", "\x12":
 		k.resizing = true
+	case "u", "U", "ㅕ", "\x15", "[": // [는 tmux에서 쓰는 키다
+		a.startScroll()
+	case "?":
+		a.mu.Lock()
+		a.help, a.drawn = &help{}, nil
+		a.mu.Unlock()
+		a.requestDraw()
 	case "/", "\x1f":
 		a.mu.Lock()
 		a.search, a.drawn = newSearch(a.history, a.unavailable, a.problem), nil
@@ -671,19 +730,108 @@ func (a *app) setDefaultNotice(text string) {
 	}
 }
 
-func (a *app) searching() bool {
+// covered는 창 전체를 쓰는 화면(검색, 단축키)이 칸들을 가리고 있는지 알려 준다.
+func (a *app) covered() bool {
 	a.mu.Lock()
 	defer a.mu.Unlock()
-	return a.search != nil
+	return a.search != nil || a.help != nil
 }
 
-func (a *app) searchKey(key string) {
+func (a *app) coverKey(key string) {
 	a.mu.Lock()
 	defer a.mu.Unlock()
-	if a.search.key(key) {
+	if a.search != nil && a.search.key(key) {
 		a.search, a.drawn = nil, nil
 	}
+	if a.help != nil && a.help.key(key) {
+		a.help, a.drawn = nil, nil
+	}
 	a.requestDraw()
+}
+
+// ---- 올려 보기 ----
+
+func (a *app) startScroll() {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	if len(a.panes) == 0 {
+		return
+	}
+	if p := a.panes[a.focus]; p.Scroll == nil {
+		p.StartScroll()
+	} else {
+		p.Scroll.Page(-1)
+	}
+	a.requestDraw()
+}
+
+// scrolling은 선택된 칸을 올려 보는 중인지 알려 준다.
+func (a *app) scrolling() bool {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	return len(a.panes) > 0 && a.panes[a.focus].Scroll != nil
+}
+
+// scrollKey는 올려 보는 동안 누른 키를 처리한다. 정해 둔 키가 아니면 무시한다. 셸로 보내면
+// 보이지 않는 곳에 글자가 입력된다.
+func (a *app) scrollKey(key string) {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	if len(a.panes) == 0 || a.panes[a.focus].Scroll == nil {
+		return // 그사이 칸이 닫혔거나 창 크기가 바뀌었다
+	}
+	defer a.requestDraw()
+	p := a.panes[a.focus]
+	switch s := p.Scroll; key {
+	case "\x1b[A", "\x1bOA":
+		s.Move(-1)
+	case "\x1b[B", "\x1bOB":
+		s.Move(+1)
+	case "u", "U", "ㅕ", "\x15", "\x1b[5~":
+		s.Page(-1)
+	case "d", "D", "ㅇ", "\x04", "\x1b[6~":
+		s.Page(+1)
+	case " ":
+		s.Select(!s.Selecting())
+	case "\x1b", "\x03", "q", "Q", "ㅂ":
+		if s.Selecting() {
+			s.Select(false)
+		} else {
+			p.Scroll = nil
+		}
+	}
+}
+
+// copyScroll은 고른 줄을 복사하고 올려 보기를 끝낸다. 복사하지 못했으면 고른 것을 그대로 둔다.
+func (a *app) copyScroll() {
+	a.mu.Lock()
+	if len(a.panes) == 0 || a.panes[a.focus].Scroll == nil {
+		a.mu.Unlock()
+		return
+	}
+	p := a.panes[a.focus]
+	text := p.Scroll.Text()
+	a.mu.Unlock()
+	if text == "" {
+		a.setNotice("빈 줄이라 복사할 글자가 없어요.")
+		return
+	}
+	if err := copyText(text); err != nil { // 다른 프로그램을 기다리므로 잠금을 푼 채로 한다
+		a.setNotice("복사하지 못했어요: " + err.Error())
+		return
+	}
+	a.mu.Lock()
+	p.Scroll = nil
+	a.mu.Unlock()
+	a.setNotice(fmt.Sprintf("%d줄을 복사했어요. ⌘V로 붙여 넣으세요.", strings.Count(text, "\n")+1))
+}
+
+// copyText는 글자를 맥의 클립보드에 넣는다. 터미널에 부탁하는 방법(OSC 52)은 맥의 기본 터미널이 받지 않는다.
+func copyText(text string) error {
+	cmd := exec.Command("pbcopy")
+	cmd.Env = append(os.Environ(), "LC_ALL=en_US.UTF-8") // 없으면 한글이 깨질 수 있다
+	cmd.Stdin = strings.NewReader(text)
+	return cmd.Run()
 }
 
 func (a *app) moveFocus(step int) {

@@ -27,7 +27,7 @@ go run .
 for d in . level?; do (cd $d && echo "== $d" && gofmt -l . && go vet ./... && go build -o /dev/null ./...); done
 ```
 
-테스트는 메인 프로젝트의 `internal/server`, `internal/history`, `internal/claude`와 `level0`의 16, 23, 24, 25장에 있고, `level1`~`level4`에는 없다. 전체와 하나만 실행하는 방법이다. 칸을 여닫는 코드는 여러 고루틴이 얽혀 있어서 `-race`로 돌려야 제대로 확인된다.
+테스트는 메인 프로젝트의 `internal/server`, `internal/pane`, `internal/history`, `internal/claude`와 `level0`의 16, 23, 24, 25장에 있고, `level1`~`level4`에는 없다. 전체와 하나만 실행하는 방법이다. 칸을 여닫는 코드는 여러 고루틴이 얽혀 있어서 `-race`로 돌려야 제대로 확인된다.
 
 ```bash
 go test -race ./...
@@ -103,6 +103,10 @@ cd level0 && go test -run 'TestSplit/세_칸' ./16_testing
 - 칸의 너비는 `Pane.Share`(몫)의 비율로 `split`이 정한다. `widen`은 바꾼 너비에서 1을 뺀 값을 몫으로 적는다. `split`이 칸마다 한 글자를 먼저 주기 때문이고, 그래야 창 크기를 되돌렸을 때 너비도 똑같이 돌아온다.
 - 크기 조절 중이라는 상태(`keyboard.resizing`)도 Ctrl+B처럼 창마다 둔다. 조절과 상관없는 키는 버리지 않고 셸로 보낸다.
 - `notice`에 넣은 말은 다음 키 입력이나 창 크기 변경 전까지 맨 아랫줄 전체에 보인다. Ctrl+B를 누르면 `press`가 여기에 `commandGuide`를 넣어 다음에 누를 키를 알려 준다.
+- 올려 보기(`Pane.Scroll`)는 시작한 순간의 글을 베껴 둔 것이다. cvt의 `SetScrollOffset`은 맨 아래에 있을 때 새 출력에 글이 밀려서 쓰지 않는다. 칸마다 따로 있어서, 올려 둔 채로 옆 칸에서 일할 수 있다. 크기가 바뀌면 `Place`가 끝낸다.
+- 화면 전체를 쓰는 프로그램(Claude, vim)의 칸에는 지나간 줄이 없다. Claude는 PageUp을 받아 스스로 올린다.
+- 복사는 서버가 `pbcopy`로 한다. `LC_ALL`이 없으면 한글이 깨질 수 있다. 테스트에서는 `fakeClipboard`를 써서 사용자의 클립보드를 바꾸지 않는다.
+- 단축키를 더하거나 바꾸면 `help.go`의 `shortcuts`도 고친다. 80x24 창에 한 번에 들어가야 한다(`TestHelp`).
 - macOS는 Ctrl+방향키를 바탕화면 이동과 Mission Control에 써서 프로그램까지 보내지 않는다. Ctrl을 누른 채 방향키를 누르는 단축키는 만들지 않는다.
 
 ### 명령 기록 (level3부터)

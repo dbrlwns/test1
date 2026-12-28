@@ -31,6 +31,7 @@ type Pane struct {
 	Share  float64            // 창 너비를 나눠 가질 때 이 칸의 몫. 다른 칸의 몫과 견준 비율로만 쓴다.
 	// Session은 이 칸의 기록에 적는 세션 번호다. 저장한 쪽이 채우고, 아직 저장하지 못했으면 0이다.
 	Session int64
+	Scroll  *Scroll // 위로 올려 보는 화면. 올려 보지 않으면 nil
 
 	shell    *exec.Cmd
 	terminal *os.File  // 가짜 터미널(PTY)
@@ -129,6 +130,7 @@ func (p *Pane) Place(x, width, height int) {
 	if width == p.Screen.Width() && height == p.Screen.Height() {
 		return
 	}
+	p.Scroll = nil // 너비가 바뀌면 줄이 다시 나뉘어서, 보던 자리를 찾을 수 없다
 	p.Screen.Resize(width, height)
 	pty.Setsize(p.terminal, winsize(width, height))
 }

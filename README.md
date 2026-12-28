@@ -14,6 +14,8 @@ cd ~/Desktop/exGo && go run .
 | Ctrl+B를 눌렀다 뗀 뒤 `R` | 칸 크기 조절. → 넓게, ← 좁게, `=` 모두 똑같이, Enter 끝내기 |
 | Ctrl+B를 눌렀다 뗀 뒤 `P` | 지금 칸의 시크릿 모드 켜고 끄기. 켠 동안에는 기록하지 않아요 |
 | Ctrl+B를 눌렀다 뗀 뒤 `/` | 기록 검색. 목록에서 Ctrl+D를 누르면 지울 수 있어요 |
+| Ctrl+B를 눌렀다 뗀 뒤 `U` | 지나간 화면 올려 보기와 복사 |
+| Ctrl+B를 눌렀다 뗀 뒤 `?` | 모든 단축키 보기 |
 | Ctrl+B를 눌렀다 뗀 뒤 `D` | 화면만 닫기. 셸은 뒤에서 계속 돌아요 |
 | 같은 명령을 다시 실행 | 이어서 보기 |
 | `exit` 입력 | 이것도 지금 칸 닫기. 칸을 모두 닫으면 완전히 끝나요 |
@@ -36,9 +38,12 @@ exGo/
     │   ├── server.go        접속을 받고 그림을 보내요
     │   ├── app.go           키를 칸에 나눠 주고, 칸들을 한 화면으로 합쳐요
     │   ├── app_test.go      app.go의 테스트
-    │   └── search.go        검색 화면
+    │   ├── search.go        검색 화면
+    │   └── help.go          단축키 화면
     ├── pane/
     │   ├── pane.go          칸 하나. 셸과 그 화면 표
+    │   ├── scroll.go        지나간 화면 올려 보기
+    │   ├── scroll_test.go   scroll.go의 테스트
     │   ├── record.go        명령이 언제 시작하고 끝났는지 알아내요
     │   └── hooks.zsh        셸이 시작과 끝을 알려 주게 하는 스크립트
     ├── claude/
@@ -154,6 +159,25 @@ Claude Code에는 정해진 순간에 다른 프로그램을 불러 주는 "훅"
 
 답변은 마지막에 정리한 글만 저장해요. 도중에 쓴 글과 도구를 쓴 내용은 저장하지 않아요. 저장하지 못한 이유는 기록 폴더의 `server.log`에 남아요.
 
+## 지나간 화면 올려 보기와 복사
+
+`Ctrl+B U`를 누르면 한 쪽 위로 올라가요. 색이 뒤집힌 줄이 지금 있는 줄이에요.
+
+| 키 | 하는 일 |
+|---|---|
+| ↑ ↓ | 한 줄씩 옮기기 |
+| `U` `D` | 한 쪽씩 넘기기. fn+↑ fn+↓도 돼요 |
+| Space | 여기부터 여러 줄 고르기. ↑ ↓로 늘려요 |
+| Enter | 고른 줄을 복사하고 끝내기. 고르지 않았으면 지금 있는 줄만 복사해요 |
+| Esc | 끝내기. 고르는 중이면 고르기만 취소해요 |
+
+- 칸이 좁아서 여러 줄로 나뉜 긴 주소나 명령은 한 줄로 이어서 복사해요.
+- 올려 보는 동안 셸이 새로 출력해도 보던 글은 움직이지 않아요. 한 칸을 올려 둔 채로 옆 칸에서 일할 수도 있어요.
+- 칸의 크기가 바뀌면 올려 보기가 끝나요.
+- zsh 칸은 지나간 줄을 2000줄까지, 다른 셸은 10000줄까지 갖고 있어요.
+
+**Claude가 켜진 칸**은 `Ctrl+B` 없이 `fn+↑`를 누르면 지난 대화가 올라가요. Claude는 화면 전체를 직접 그려서, 지나간 글을 exGo가 아니라 Claude가 갖고 있거든요. 이때 `Ctrl+B U`로는 지금 보이는 줄만 복사할 수 있어요.
+
 ## 기록 검색 화면
 
 `Ctrl+B /`를 누르면 열려요. 글자를 입력하면 명령, 출력, 질문, 답변에서 찾아요.
@@ -198,7 +222,9 @@ SQLite는 보통 지운 글자를 파일 안에 그대로 남겨 두고 "빈자�
 | 칸을 만들고 없애기 | `server/app.go`의 `addPane`, `closePane`, `remove` |
 | 칸의 배치 바꾸기 | `server/app.go`의 `split`, `layout`, `frame` |
 | 칸의 크기 조절 바꾸기 | `server/app.go`의 `resizeKey`, `widen`, `equalize` |
-| 안내 줄의 글자 바꾸기 | `server/app.go`의 `label`, `commandGuide`, `resizeGuide` |
+| 안내 줄의 글자 바꾸기 | `server/app.go`의 `label`, `commandGuide`, `resizeGuide`, `scrollHelp` |
+| 올려 보기 바꾸기 | `pane/scroll.go`. 키는 `server/app.go`의 `scrollKey`, 복사는 `copyText` |
+| 단축키 화면 바꾸기 | `server/help.go`의 `shortcuts`. 단축키를 더하면 여기에도 적어요 |
 | 검색 화면 바꾸기 | `server/search.go`. 찾는 방법은 `history/history.go`의 `Find`, `Sessions` |
 | Claude에게서 받는 소식 바꾸기 | `claude/claude.go`의 `Install`, `parse`, `server/app.go`의 `saveClaude` |
 | 저장하지 않을 때를 바꾸기 | `pane/pane.go`의 `SetPrivate`, `pane/record.go`의 `mark`, `server/app.go`의 `saveClaude` |

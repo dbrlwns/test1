@@ -109,7 +109,6 @@ func (s *search) key(key string) (closed bool) {
 		s.answer(key)
 		return false
 	}
-	step := 0
 	switch key {
 	case "\x04", "\x1b[3~": // Ctrl+D, Delete
 		s.ask()
@@ -128,15 +127,8 @@ func (s *search) key(key string) (closed bool) {
 			return true
 		}
 		return false
-	case "\x1b[A", "\x1bOA": // ↑
-		step = -1
-	case "\x1b[B", "\x1bOB": // ↓
-		step = +1
-	case "\x1b[5~": // Page Up
-		step = -10
-	case "\x1b[6~": // Page Down
-		step = +10
 	}
+	step := vertical(key)
 	if s.reading {
 		s.top = max(s.top+step, 0)
 		return false

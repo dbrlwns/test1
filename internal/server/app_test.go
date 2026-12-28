@@ -2,6 +2,7 @@ package server
 
 import (
 	"errors"
+	"fmt"
 	"net"
 	"os"
 	"path/filepath"
@@ -283,8 +284,10 @@ func TestCommandKeys(t *testing.T) {
 	for key, worked := range map[string]func(*app) bool{
 		"\x1b[C": moved, "\x1bOC": moved, "\x1b[1;5C": moved,
 		"n": added, "N": added, "ㅜ": added, "\x0e": added,
-		"/": (*app).searching, "\x1f": (*app).searching,
+		"/": (*app).covered, "\x1f": (*app).covered,
 		"p": secret, "P": secret, "ㅔ": secret, "ㅖ": secret, "\x10": secret,
+		"u": (*app).scrolling, "U": (*app).scrolling, "ㅕ": (*app).scrolling, "\x15": (*app).scrolling, "[": (*app).scrolling,
+		"?": (*app).covered,
 		"d": left, "D": left, "ㅇ": left, "\x04": left,
 	} {
 		a := startApp(t, 80)
@@ -656,7 +659,7 @@ func TestDeleteInSearch(t *testing.T) {
 
 // 안내가 너비 80글자인 창에서 잘리면 안 된다. 맨 앞에 빈칸이 하나 붙는다.
 func TestGuidesFit(t *testing.T) {
-	for _, guide := range []string{commandGuide, resizeGuide, secretGuide, greeting, unavailableGreeting} {
+	for _, guide := range []string{commandGuide, resizeGuide, scrollGuide, selectGuide, fullScreenGuide, secretGuide, greeting, unavailableGreeting} {
 		if width := ansi.StringWidth(guide) + 1; width > 80 {
 			t.Errorf("너비 %d: %s", width, guide)
 		}
@@ -842,7 +845,7 @@ func TestStartWithoutHistory(t *testing.T) {
 		}
 	}
 	keys.press([]byte("\x1b"))
-	if a.searching() {
+	if a.covered() {
 		t.Error("Esc를 누르면 닫혀야 한다")
 	}
 
@@ -885,5 +888,147 @@ func TestSaveProblem(t *testing.T) {
 	set(nil)
 	if screen, _ := open(); strings.Contains(screen, "저장되지않고") {
 		t.Error("다시 저장되면 안내가 사라져야 한다")
+	}
+}
+
+// fakeClipboard는 pbcopy를 흉내 낸다. 테스트가 사용자의 클립보드를 바꾸면 안 된다.
+func fakeClipboard(t *testing.T) (copied func() string) {
+	t.Helper()
+	dir := t.TempDir()
+	out := filepath.Join(dir, "copied")
+	if err := os.WriteFile(filepath.Join(dir, "pbcopy"), []byte("#!/bin/sh\n/bin/cat > '"+out+"'\n"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("PATH", dir)
+	return func() string {
+		text, _ := os.ReadFile(out)
+		return string(text)
+	}
+}
+
+func TestScrollAndCopy(t *testing.T) {
+	a := startApp(t, 80)
+	copied := fakeClipboard(t)
+	left, right := a.panes[0], a.panes[1]
+	a.mu.Lock()
+	for i := range 60 {
+		left.Update([]byte(fmt.Sprintf("줄 %d\r\n", i)))
+	}
+	a.mu.Unlock()
+	keys := keyboard{app: a}
+	scroll := func() bool { return a.scrolling() }
+	bottom := func() string {
+		a.frame()
+		a.mu.Lock()
+		defer a.mu.Unlock()
+		return ansi.Strip(a.drawn[a.rows-1])
+	}
+
+	keys.press([]byte(commandKey + "u"))
+	if !scroll() || !strings.Contains(bottom(), scrollGuide) {
+		t.Fatalf("올려 보기 안내가 보여야 하는데 %q", bottom())
+	}
+	if screen := string(a.frame()); strings.Contains(screen, ansi.ShowCursor) {
+		t.Error("올려 보는 동안에는 커서가 보이지 않아야 한다")
+	}
+
+	// 올려 둔 채로 옆 칸에서 일할 수 있어야 한다.
+	keys.press([]byte(commandKey + "\x1b[C"))
+	if scroll() || left.Scroll == nil {
+		t.Error("옆 칸으로 가도 왼쪽 칸은 올려 둔 채여야 한다")
+	}
+	keys.press([]byte(commandKey + "\x1b[D"))
+	if !scroll() || right.Scroll != nil {
+		t.Error("돌아오면 이어서 올려 볼 수 있어야 한다")
+	}
+
+	keys.press([]byte("zz")) // 정해 두지 않은 키는 무시한다
+	a.mu.Lock()
+	first := left.Scroll.Text()
+	a.mu.Unlock()
+	var number int
+	fmt.Sscanf(first, "줄 %d", &number)
+	want := fmt.Sprintf("줄 %d\n줄 %d", number, number+1)
+	keys.press([]byte(" \x1b[B"))
+	if !strings.Contains(bottom(), selectGuide) {
+		t.Errorf("고르기 안내가 보여야 하는데 %q", bottom())
+	}
+	keys.press([]byte("\r"))
+	if copied() != want {
+		t.Errorf("복사한 글이 %q, 기대한 값 %q", copied(), want)
+	}
+	if scroll() || !strings.Contains(bottom(), "2줄을 복사했어요") {
+		t.Errorf("복사하면 끝나고 알려 줘야 하는데 %q", bottom())
+	}
+
+	// 복사하지 못하면 이유를 알리고, 고른 것을 남겨 둔다.
+	t.Setenv("PATH", t.TempDir())
+	keys.press([]byte(commandKey + "u\r"))
+	if !scroll() || !strings.Contains(bottom(), "복사하지 못했어요") {
+		t.Errorf("복사하지 못했다고 알려야 하는데 %q", bottom())
+	}
+	a.resize(60, 24) // 너비가 바뀌면 줄이 다시 나뉜다
+	if scroll() {
+		t.Error("칸의 너비가 바뀌면 올려 보기가 끝나야 한다")
+	}
+	keys.press([]byte(commandKey + "u \x1b"))
+	if !scroll() {
+		t.Error("고르는 중에 누른 첫 Esc는 고르기만 취소해야 한다")
+	}
+	keys.press([]byte("\x1b"))
+	if scroll() {
+		t.Error("Esc를 누르면 끝나야 한다")
+	}
+}
+
+// 화면 전체를 쓰는 프로그램의 칸에서는, 그 프로그램에서 올리는 방법을 알려 준다.
+func TestScrollFullScreenProgram(t *testing.T) {
+	a := startApp(t, 80)
+	a.mu.Lock()
+	a.panes[0].Update([]byte("\x1b[?1049h"))
+	a.mu.Unlock()
+	keys := keyboard{app: a}
+	keys.press([]byte(commandKey + "u"))
+	a.frame()
+	if bottom := ansi.Strip(a.drawn[a.rows-1]); !strings.Contains(bottom, fullScreenGuide) {
+		t.Errorf("안내가 %q", bottom)
+	}
+}
+
+func TestHelp(t *testing.T) {
+	a := startApp(t, 80)
+	keys := keyboard{app: a}
+	screen := func(cols, rows int) string {
+		t.Helper()
+		lines := a.help.draw(cols, rows)
+		if len(lines) != rows {
+			t.Errorf("높이 %d인 창에 %d줄을 그렸다", rows, len(lines))
+		}
+		for _, line := range lines {
+			if width := ansi.StringWidth(line); width != cols {
+				t.Errorf("너비가 %d: %q", width, line)
+			}
+		}
+		return ansi.Strip(strings.Join(lines, "\n"))
+	}
+	keys.press([]byte(commandKey + "?"))
+	if all := screen(80, 24); strings.Contains(all, "…") {
+		t.Errorf("흔한 크기(80x24)의 창에서는 잘리지 않아야 한다:\n%s", all)
+	} else {
+		for _, s := range shortcuts {
+			if !strings.Contains(all, s.does) {
+				t.Errorf("%q가 보이지 않는다", s.does)
+			}
+		}
+	}
+	// 낮은 창에서는 넘겨 볼 수 있어야 한다.
+	screen(40, 2)
+	keys.press([]byte(strings.Repeat("\x1b[B", 100)))
+	if last := shortcuts[len(shortcuts)-1].key; !strings.Contains(screen(80, 10), last) {
+		t.Errorf("끝까지 넘겼는데 %q가 보이지 않는다", last)
+	}
+	keys.press([]byte("x"))
+	if a.covered() {
+		t.Error("다른 키를 누르면 닫혀야 한다")
 	}
 }
