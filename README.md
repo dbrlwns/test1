@@ -154,6 +154,22 @@ Claude Code에는 정해진 순간에 다른 프로그램을 불러 주는 "훅"
 
 답변은 마지막에 정리한 글만 저장해요. 도중에 쓴 글과 도구를 쓴 내용은 저장하지 않아요. 저장하지 못한 이유는 기록 폴더의 `server.log`에 남아요.
 
+## 기록 검색 화면
+
+`Ctrl+B /`를 누르면 열려요. 글자를 입력하면 명령, 출력, 질문, 답변에서 찾아요.
+
+| 키 | 하는 일 |
+|---|---|
+| Tab | 전체 → 명령만 → 대화만 → 세션별 순서로 바꿔 보기 |
+| Enter | 고른 기록의 출력이나 답변 읽기. 세션이면 그 안으로 들어가기 |
+| Ctrl+S | 고른 기록의 앞뒤 보기. 그 칸에서 한 일을 순서대로 보여 줘요 |
+| Ctrl+D | 지우기. 먼저 물어봐요 |
+| Esc | 뒤로 가기. 목록에서 누르면 닫혀요 |
+
+오른쪽 위에는 기록 파일이 차지하는 크기가 나와요. 세션을 구분하기 전에 저장한 옛 기록은 세션별 화면에 나오지 않아요.
+
+목록은 최근 200개까지, 세션 안에서는 2000개까지 보여 줘요. 더 오래된 것은 글자를 입력해서 찾으세요.
+
 ## 시크릿 모드와 기록 지우기
 
 **시크릿 모드**는 앞으로 할 일을 저장하지 않게 해요. 칸마다 따로 켜고, 켠 칸의 아랫줄에는 "시크릿"이라고 나와요. `toggleSecret`이 켜고 꺼요.
@@ -175,7 +191,7 @@ SQLite는 보통 지운 글자를 파일 안에 그대로 남겨 두고 "빈자�
 | 칸의 배치 바꾸기 | `server/app.go`의 `split`, `layout`, `frame` |
 | 칸의 크기 조절 바꾸기 | `server/app.go`의 `resizeKey`, `widen`, `equalize` |
 | 안내 줄의 글자 바꾸기 | `server/app.go`의 `label`, `commandGuide`, `resizeGuide` |
-| 검색 화면 바꾸기 | `server/search.go` |
+| 검색 화면 바꾸기 | `server/search.go`. 찾는 방법은 `history/history.go`의 `Find`, `Sessions` |
 | Claude에게서 받는 소식 바꾸기 | `claude/claude.go`의 `Install`, `parse`, `server/app.go`의 `saveClaude` |
 | 저장하지 않을 때를 바꾸기 | `pane/pane.go`의 `SetPrivate`, `pane/record.go`의 `mark`, `server/app.go`의 `saveClaude` |
 | 저장하는 내용 바꾸기 | `history/history.go`, 표의 구조는 `history/schema.go` |

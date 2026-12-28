@@ -13,7 +13,8 @@ import (
 //	0  세션이 없던 때. 번호를 적지 않아서 0이다
 //	1  세션이 생기고, 명령을 시작할 때부터 저장한다
 //	2  Claude와 나눈 대화를 저장한다
-const version = 2
+//	3  세션별로 빨리 모아 본다
+const version = 3
 
 // backupName은 구조 0에서 바꾸기 전에 남기는 사본의 이름이다.
 const backupName = "history-v0.db"
@@ -50,6 +51,11 @@ CREATE TABLE turns (
 	answer          TEXT    NOT NULL
 );`
 
+// 색인이 없으면 세션 하나를 볼 때마다 기록 전체를 훑는다.
+const schema3 = `
+CREATE INDEX commands_session ON commands (session_id);
+CREATE INDEX turns_session ON turns (session_id);`
+
 // upgrade는 기록 파일을 지금 구조로 맞추고, 원래 몇 번 구조였는지 알려 준다. 새 파일이면 0이다.
 // 실패하면 파일은 원래 모습 그대로 남는다.
 func upgrade(db *sql.DB, dir string) (from int, err error) {
@@ -70,7 +76,10 @@ func upgrade(db *sql.DB, dir string) (from int, err error) {
 			return from, err
 		}
 	}
-	steps = append(steps, schema2, fmt.Sprintf(`PRAGMA user_version = %d`, version))
+	if from < 2 {
+		steps = append(steps, schema2)
+	}
+	steps = append(steps, schema3, fmt.Sprintf(`PRAGMA user_version = %d`, version))
 
 	tx, err := db.Begin()
 	if err != nil {

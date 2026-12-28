@@ -394,7 +394,7 @@ func TestResizeOnlyPane(t *testing.T) {
 // recorded는 text라는 명령의 기록을 찾는다. 아직 없으면 ID가 0이다.
 func recorded(t *testing.T, a *app, text string) history.Command {
 	t.Helper()
-	found, err := a.history.Find(text)
+	found, err := a.history.Find(history.Query{Word: text})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -492,7 +492,7 @@ send UserPromptSubmit $3 $3
 	a.send([]byte("claude one\rclaude two stop\r claude hidden\rclaude --settings mine\recho finished\r"))
 	waitFor(t, "명령이 모두 끝나야 한다", func() bool { return recorded(t, a, "echo finished").Exited })
 
-	found, err := a.history.Find("")
+	found, err := a.history.Find(history.Query{Word: ""})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -515,7 +515,7 @@ send UserPromptSubmit $3 $3
 	if !two.AnsweredAt.IsZero() {
 		t.Error("도중에 멈춘 질문은 답변이 없어야 한다")
 	}
-	if found, err := a.history.Find("배포"); err != nil || len(found) != 1 || found[0].Turn == nil {
+	if found, err := a.history.Find(history.Query{Word: "배포"}); err != nil || len(found) != 1 || found[0].Turn == nil {
 		t.Errorf("답변에 든 두 글자 낱말로 대화 하나를 찾아야 하는데 %d개(오류 %v)", len(found), err)
 	}
 
@@ -532,7 +532,7 @@ send UserPromptSubmit $3 $3
 	keys.press([]byte(secret))
 	a.send([]byte("\recho again\r"))
 	waitFor(t, "시크릿 모드를 끄면 다시 저장돼야 한다", func() bool { return recorded(t, a, "echo again").Exited })
-	if found, err := a.history.Find("three"); err != nil || len(found) != 0 {
+	if found, err := a.history.Find(history.Query{Word: "three"}); err != nil || len(found) != 0 {
 		t.Errorf("시크릿 모드에서 한 일이 %d개 저장됐다(오류 %v)", len(found), err)
 	}
 
@@ -580,10 +580,15 @@ func TestSecretCommands(t *testing.T) {
 		t.Errorf("시크릿 모드를 켰을 때의 알림이 %q", a.notice)
 	}
 	keys.press([]byte("\r"))
-	if label := a.label(0); !strings.Contains(label, "시크릿") {
+	label := func(i int) string {
+		a.mu.Lock()
+		defer a.mu.Unlock()
+		return a.label(i)
+	}
+	if label := label(0); !strings.Contains(label, "시크릿") {
 		t.Errorf("시크릿 모드인 칸의 안내가 %q", label)
 	}
-	if label := a.label(1); strings.Contains(label, "시크릿") {
+	if label := label(1); strings.Contains(label, "시크릿") {
 		t.Errorf("옆 칸은 시크릿 모드가 아닌데 안내가 %q", label)
 	}
 	waitFor(t, "켜기 전에 시작한 명령도 끝은 저장돼야 한다", func() bool {
@@ -599,7 +604,7 @@ func TestSecretCommands(t *testing.T) {
 	keys.press([]byte(commandKey + "p" + "\r")) // 명령이 끝나기 전에 끈다
 	a.send([]byte("echo shown\r"))
 	waitFor(t, "끈 뒤의 명령은 저장돼야 한다", func() bool { return recorded(t, a, "echo shown").Exited })
-	if found, err := a.history.Find("hidden"); err != nil || len(found) != 0 {
+	if found, err := a.history.Find(history.Query{Word: "hidden"}); err != nil || len(found) != 0 {
 		t.Errorf("시크릿 모드에서 실행한 명령이 %d개 저장됐다(오류 %v)", len(found), err)
 	}
 }
@@ -650,6 +655,148 @@ func TestGuidesFit(t *testing.T) {
 	for _, guide := range []string{commandGuide, resizeGuide, secretGuide, greeting} {
 		if width := ansi.StringWidth(guide) + 1; width > 80 {
 			t.Errorf("너비 %d: %s", width, guide)
+		}
+	}
+}
+
+// startSearch는 세션 둘에 기록을 넣고 검색 화면을 연다. 옛 기록 하나는 세션이 없다.
+func startSearch(t *testing.T) (a *app, ids []int64) {
+	t.Helper()
+	a = startApp(t, 80)
+	at := func(minute int64) time.Time { return time.Unix(minute*60, 0) }
+	check := func(err error) {
+		t.Helper()
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
+	for i, directory := range []string{"/work/exGo", "/work/shop"} {
+		s := &history.Session{Directory: directory, StartedAt: at(int64(10 * i)), EndedAt: at(100)}
+		check(a.history.SaveSession(s))
+		ids = append(ids, s.ID)
+	}
+	check(a.history.Save(&history.Command{Text: "old", StartedAt: at(0), Exited: true}))
+	check(a.history.Save(&history.Command{SessionID: ids[0], Text: "first", StartedAt: at(1), Exited: true}))
+	check(a.history.Save(&history.Command{SessionID: ids[1], Text: "shop", StartedAt: at(11), Exited: true}))
+	check(a.history.Ask(&history.Turn{SessionID: ids[0], Prompt: "1", Question: "needle", AskedAt: at(20)}))
+	check(a.history.Save(&history.Command{SessionID: ids[0], Text: "last", StartedAt: at(30), Exited: true}))
+	a.mu.Lock()
+	a.search = newSearch(a.history)
+	a.mu.Unlock()
+	return a, ids
+}
+
+func TestSearchViews(t *testing.T) {
+	a, ids := startSearch(t)
+	press := func(keys string) {
+		for _, key := range strings.Split(keys, " ") {
+			if a.search.key(key) {
+				t.Fatalf("%q에서 검색 화면이 닫혔다", key)
+			}
+		}
+	}
+	// 목록을 한 줄로 이어서 보여 주고, 고른 줄은 []로 감싼다.
+	list := func(when, want string) {
+		t.Helper()
+		var got []string
+		for _, s := range a.search.sessions {
+			got = append(got, filepath.Base(s.Directory))
+		}
+		for _, e := range a.search.found {
+			got = append(got, strings.Fields(summary(e))[1])
+		}
+		if len(got) > 0 {
+			got[a.search.chosen] = "[" + got[a.search.chosen] + "]"
+		}
+		if strings.Join(got, " ") != want {
+			t.Fatalf("%s: 목록이 %q, 기대한 값 %q", when, got, want)
+		}
+	}
+	const down, enter, save, esc = "\x1b[B", "\r", "\x13", "\x1b"
+
+	list("열었을 때", "[last] needle shop first old")
+	press("\t")
+	list("명령만", "[last] shop first old")
+	press("\t")
+	list("대화만", "[needle]")
+	press("\t")
+	list("세션별", "[shop] exGo")
+	press(down + " " + enter)
+	list("세션에 들어갔을 때", "[first] needle last")
+	press("\t \t")
+	list("세션 안에서 대화만", "[needle]")
+	press("\t")
+	list("세션 안에서는 세션 목록을 건너뛴다", "[first] needle last")
+	press(esc)
+	list("세션에서 나왔을 때", "shop [exGo]")
+	press("\t n e e")
+	list("찾는 말을 입력했을 때", "[needle]")
+	press(save)
+	list("찾은 기록의 앞뒤", "first [needle] last")
+	press("\x04 " + enter)
+	list("세션 안에서 지웠을 때", "first [last]")
+	press(esc)
+	list("지운 뒤에 나왔을 때", "")
+	press("\x7f \x7f \x7f")
+	list("찾는 말을 지웠을 때", "[last] shop first old")
+	press("\x1b[6~ " + save)
+	if a.search.session != 0 || a.search.message == "" {
+		t.Error("세션이 없는 옛 기록이면, 들어가지 않고 이유를 알려 줘야 한다")
+	}
+	press("\t \t \t \x04 x")
+	list("세션을 지우지 않았을 때", "[shop] exGo")
+	press("\x04 " + enter)
+	list("세션을 지웠을 때", "[exGo]")
+	if size, err := a.history.SessionSize(ids[1]); err != nil || size != 0 {
+		t.Errorf("지운 세션에 기록이 %d개 남았다(오류 %v)", size, err)
+	}
+	if !a.search.key(esc) {
+		t.Error("목록에서 Esc를 누르면 닫혀야 한다")
+	}
+}
+
+// 맨 아랫줄의 안내는 너비 80글자인 창에서 어느 화면이든 잘리지 않아야 한다.
+func TestSearchHelpFits(t *testing.T) {
+	a, _ := startSearch(t)
+	check := func(when string) {
+		t.Helper()
+		lines, _ := a.search.draw(80, 24)
+		if help := ansi.Strip(lines[len(lines)-1]); strings.Contains(help, "…") {
+			t.Errorf("%s: 안내가 잘렸다: %q", when, help)
+		}
+		for i, line := range lines {
+			if width := ansi.StringWidth(line); width != 80 {
+				t.Errorf("%s: %d번째 줄의 너비가 %d", when, i, width)
+			}
+		}
+	}
+	for range viewCount {
+		check(a.search.view.String())
+		a.search.key("\x04")
+		check(a.search.view.String() + " 지우기")
+		a.search.key("\x1b")
+		a.search.key("\t")
+	}
+	if lines, _ := a.search.draw(80, 24); !strings.Contains(lines[0], "기록 파일 ") {
+		t.Errorf("기록 파일의 크기가 보여야 하는데 %q", lines[0])
+	}
+	a.search.key("\r")
+	check("읽기")
+	a.search.key("\x13")
+	check("세션 안")
+	a.search.key("\r")
+	check("세션 안에서 읽기")
+	a.search.key("\x1b")
+	a.search.key("\x1b")
+	a.search.key("\x1b[6~")
+	a.search.key("\x13")
+	check("세션이 없는 옛 기록")
+}
+
+func TestSize(t *testing.T) {
+	for bytes, want := range map[int64]string{0: "0KB", 1: "1KB", 999_999: "1000KB", 1_250_000: "1.2MB", 3_400_000_000: "3.4GB"} {
+		if got := size(bytes); got != want {
+			t.Errorf("size(%d) = %q, 기대한 값 %q", bytes, got, want)
 		}
 	}
 }

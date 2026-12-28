@@ -53,7 +53,7 @@ func open(t *testing.T, dir string) *History {
 // find는 찾은 기록 중에서 명령만 돌려준다.
 func find(t *testing.T, h *History, word string) (commands []Command) {
 	t.Helper()
-	found, err := h.Find(word)
+	found, err := h.Find(Query{Word: word})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -216,7 +216,7 @@ func TestTurns(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	found, err := h.Find("")
+	found, err := h.Find(Query{Word: ""})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -269,7 +269,7 @@ func TestDeleteLeavesNothing(t *testing.T) {
 		t.Fatal(err)
 	}
 	for _, secret := range []string{"OLD-PASSWORD", "NEW-PASSWORD", "ASK-PASSWORD"} {
-		found, err := h.Find(secret)
+		found, err := h.Find(Query{Word: secret})
 		if err != nil || len(found) != 1 {
 			t.Fatalf("%s: 찾은 기록 %d개(오류 %v)", secret, len(found), err)
 		}
@@ -351,5 +351,71 @@ func TestDeleteWhileRunning(t *testing.T) {
 	found := find(t, h, "")
 	if len(found) != 1 || found[0].Text != "other" || !found[0].Running() {
 		t.Errorf("다른 칸의 명령이 달라졌다: %+v", found)
+	}
+}
+
+func TestSessionList(t *testing.T) {
+	h := open(t, t.TempDir())
+	at := func(seconds int64) time.Time { return time.Unix(seconds, 0) }
+	var ids []int64
+	for i, directory := range []string{"/work", "/empty", "/shell"} {
+		s := &Session{Directory: directory, StartedAt: at(int64(100 * i))}
+		if err := h.SaveSession(s); err != nil {
+			t.Fatal(err)
+		}
+		ids = append(ids, s.ID)
+	}
+	for _, c := range []*Command{
+		{SessionID: ids[0], Text: "claude", StartedAt: at(10)},
+		{SessionID: ids[0], Text: "ls", StartedAt: at(30), Output: "배포.txt"},
+		{SessionID: ids[2], Text: "make", StartedAt: at(210)},
+		{Text: "세션 없는 옛 기록 배포", StartedAt: at(1)},
+	} {
+		if err := h.Save(c); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := h.Ask(&Turn{SessionID: ids[0], Prompt: "1", Question: "질문", AskedAt: at(10)}); err != nil {
+		t.Fatal(err)
+	}
+
+	list := func(word string, want ...Summary) {
+		t.Helper()
+		found, err := h.Sessions(word)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if !slices.EqualFunc(found, want, func(a, b Summary) bool {
+			return a.ID == b.ID && a.Commands == b.Commands && a.Turns == b.Turns && a.Question == b.Question && a.Command == b.Command
+		}) {
+			t.Errorf("%q로 찾은 세션이 %+v, 기대한 값 %+v", word, found, want)
+		}
+	}
+	work := Summary{Session: Session{ID: ids[0]}, Commands: 2, Turns: 1, Question: "질문", Command: "claude"}
+	shell := Summary{Session: Session{ID: ids[2]}, Commands: 1, Command: "make"}
+	list("", shell, work) // 기록이 없는 세션은 나오지 않는다
+	list("배포", work)
+	list("없는 말")
+
+	// 세션 하나를 볼 때는 한 일의 순서대로 나와야 한다. claude를 켠 시각과 질문한 시각이 같아도 명령이 먼저다.
+	for kind, want := range map[Kind]string{All: "claude 질문 ls", Commands: "claude ls", Turns: "질문"} {
+		found, err := h.Find(Query{Session: ids[0], Kind: kind})
+		if err != nil {
+			t.Fatal(err)
+		}
+		var got []string
+		for _, e := range found {
+			if e.Turn != nil {
+				got = append(got, e.Turn.Question)
+			} else {
+				got = append(got, e.Command.Text)
+			}
+		}
+		if strings.Join(got, " ") != want {
+			t.Errorf("종류 %d의 기록이 %q, 기대한 값 %q", kind, got, want)
+		}
+	}
+	if h.Bytes() == 0 {
+		t.Error("기록 파일의 크기가 0일 수 없다")
 	}
 }

@@ -76,6 +76,7 @@ func (e Entry) Time() time.Time {
 // History는 명령과 대화의 기록이 담긴 SQLite 파일이다.
 type History struct {
 	db       *sql.DB
+	path     string
 	backup   string // 구조 0에서 바꿀 때 남긴 사본의 경로. 사본이 없을 수도 있다.
 	NewTurns bool   // 이번에 처음으로 대화를 저장할 수 있게 됐다. 사용자에게 한 번 알려야 한다.
 }
@@ -83,7 +84,8 @@ type History struct {
 // Open은 dir 폴더의 기록 파일을 연다. 파일이 없으면 만들고, 옛 구조면 사본을 남긴 뒤 새 구조로 바꾼다.
 func Open(dir string) (*History, error) {
 	// WAL과 대기 시간: 이 프로그램을 여러 창에서 켜도 서로 기다렸다가 저장한다.
-	db, err := sql.Open("sqlite3", filepath.Join(dir, "history.db")+"?_journal_mode=WAL&_busy_timeout=5000&"+wipe)
+	path := filepath.Join(dir, "history.db")
+	db, err := sql.Open("sqlite3", path+"?_journal_mode=WAL&_busy_timeout=5000&"+wipe)
 	if err != nil {
 		return nil, err
 	}
@@ -92,7 +94,7 @@ func Open(dir string) (*History, error) {
 		db.Close()
 		return nil, err
 	}
-	return &History{db: db, backup: filepath.Join(dir, backupName), NewTurns: from < 2}, nil
+	return &History{db: db, path: path, backup: filepath.Join(dir, backupName), NewTurns: from < 2}, nil
 }
 
 func (h *History) Close() error { return h.db.Close() }
@@ -254,31 +256,67 @@ func fromSeconds(n sql.NullInt64) time.Time {
 	return time.Unix(n.Int64, 0)
 }
 
-const findLimit = 200
+const (
+	findLimit    = 200
+	sessionLimit = 2000 // 세션 하나를 볼 때는 흐름이 끊기지 않게 더 많이 보여 준다
+)
 
-// Find는 명령, 출력, 질문, 답변에 word가 들어 있는 기록을 최근 것부터 찾는다.
-// 출력과 답변은 길 수 있어서 비워 두고, Output과 AnswerOf로 따로 읽는다.
-func (h *History) Find(word string) ([]Entry, error) {
-	// LIKE에서 %와 _는 "아무 글자"라는 뜻이라, 글자 그대로 찾도록 바꾼다.
-	pattern := "%" + strings.NewReplacer(`\`, `\\`, `%`, `\%`, `_`, `\_`).Replace(Clean(word)) + "%"
-	commands, err := h.findCommands(pattern)
-	if err != nil {
-		return nil, err
-	}
-	turns, err := h.findTurns(pattern)
-	if err != nil {
-		return nil, err
-	}
-	found := append(turns, commands...)
-	// 시각이 같으면 대화를 앞에 둔다. claude 명령을 시작한 다음에 질문하기 때문이다.
-	slices.SortStableFunc(found, func(a, b Entry) int { return b.Time().Compare(a.Time()) })
-	return found[:min(len(found), findLimit)], nil
+// Kind는 어떤 기록을 찾을지 정한다.
+type Kind int
+
+const (
+	All Kind = iota
+	Commands
+	Turns
+)
+
+// Query는 찾을 기록의 조건이다. 빈 값은 모든 기록이다.
+type Query struct {
+	Word    string // 명령, 출력, 질문, 답변 어디에든 들어 있으면 된다
+	Kind    Kind
+	Session int64 // 0이 아니면 이 세션의 기록만 찾는다
 }
 
-func (h *History) findCommands(pattern string) (found []Entry, err error) {
+// Find는 조건에 맞는 기록을 최근 것부터 찾는다. 세션 하나만 볼 때는 한 일의 순서대로 돌려준다.
+// 출력과 답변은 길 수 있어서 비워 두고, Output과 AnswerOf로 따로 읽는다.
+func (h *History) Find(q Query) ([]Entry, error) {
+	limit := findLimit
+	if q.Session != 0 {
+		limit = sessionLimit
+	}
+	var found []Entry
+	if q.Kind != Commands {
+		turns, err := h.findTurns(q, limit)
+		if err != nil {
+			return nil, err
+		}
+		found = turns
+	}
+	if q.Kind != Turns {
+		commands, err := h.findCommands(q, limit)
+		if err != nil {
+			return nil, err
+		}
+		found = append(found, commands...)
+	}
+	// 시각이 같으면 대화를 앞에 둔다. claude 명령을 시작한 다음에 질문하기 때문이다.
+	slices.SortStableFunc(found, func(a, b Entry) int { return b.Time().Compare(a.Time()) })
+	found = found[:min(len(found), limit)]
+	if q.Session != 0 {
+		slices.Reverse(found)
+	}
+	return found, nil
+}
+
+// like는 word가 들어 있는지 견주는 LIKE의 모양을 만든다. LIKE에서 %와 _는 "아무 글자"라는 뜻이라, 글자 그대로 찾도록 바꾼다.
+func like(word string) string {
+	return "%" + strings.NewReplacer(`\`, `\\`, `%`, `\%`, `_`, `\_`).Replace(Clean(word)) + "%"
+}
+
+func (h *History) findCommands(q Query, limit int) (found []Entry, err error) {
 	rows, err := h.db.Query(`SELECT id, coalesce(session_id, 0), text, directory, started_at, ended_at, exit_code FROM commands
-		WHERE text LIKE ? ESCAPE '\' OR output LIKE ? ESCAPE '\'
-		ORDER BY id DESC LIMIT ?`, pattern, pattern, findLimit)
+		WHERE (?1 = 0 OR session_id = ?1) AND (text LIKE ?2 ESCAPE '\' OR output LIKE ?2 ESCAPE '\')
+		ORDER BY id DESC LIMIT ?3`, q.Session, like(q.Word), limit)
 	if err != nil {
 		return nil, err
 	}
@@ -296,10 +334,10 @@ func (h *History) findCommands(pattern string) (found []Entry, err error) {
 	return found, rows.Err()
 }
 
-func (h *History) findTurns(pattern string) (found []Entry, err error) {
+func (h *History) findTurns(q Query, limit int) (found []Entry, err error) {
 	rows, err := h.db.Query(`SELECT id, coalesce(session_id, 0), conversation_id, prompt_id, directory, asked_at, answered_at, question FROM turns
-		WHERE question LIKE ? ESCAPE '\' OR answer LIKE ? ESCAPE '\'
-		ORDER BY id DESC LIMIT ?`, pattern, pattern, findLimit)
+		WHERE (?1 = 0 OR session_id = ?1) AND (question LIKE ?2 ESCAPE '\' OR answer LIKE ?2 ESCAPE '\')
+		ORDER BY id DESC LIMIT ?3`, q.Session, like(q.Word), limit)
 	if err != nil {
 		return nil, err
 	}
@@ -314,6 +352,54 @@ func (h *History) findTurns(pattern string) (found []Entry, err error) {
 		found = append(found, Entry{Turn: &t})
 	}
 	return found, rows.Err()
+}
+
+// Summary는 세션 하나를 목록에서 알아볼 수 있게 간추린 것이다.
+type Summary struct {
+	Session
+	Commands, Turns int    // 기록의 수
+	Question        string // 처음 한 질문
+	Command         string // 처음 실행한 명령
+}
+
+// Sessions는 word가 들어 있는 기록을 가진 세션을 최근 것부터 찾는다. 기록이 하나도 없는 세션은 뺀다.
+func (h *History) Sessions(word string) (found []Summary, err error) {
+	condition, values := `EXISTS (SELECT 1 FROM commands WHERE session_id = s.id) OR EXISTS (SELECT 1 FROM turns WHERE session_id = s.id)`, []any{findLimit}
+	if word != "" {
+		condition = `id IN (SELECT session_id FROM commands WHERE text LIKE ?2 ESCAPE '\' OR output LIKE ?2 ESCAPE '\'
+			UNION SELECT session_id FROM turns WHERE question LIKE ?2 ESCAPE '\' OR answer LIKE ?2 ESCAPE '\')`
+		values = append(values, like(word))
+	}
+	rows, err := h.db.Query(`SELECT id, directory, started_at, ended_at,
+		(SELECT count(*) FROM commands WHERE session_id = s.id),
+		(SELECT count(*) FROM turns WHERE session_id = s.id),
+		coalesce((SELECT question FROM turns WHERE session_id = s.id ORDER BY id LIMIT 1), ''),
+		coalesce((SELECT text FROM commands WHERE session_id = s.id ORDER BY id LIMIT 1), '')
+		FROM sessions s WHERE `+condition+` ORDER BY started_at DESC, id DESC LIMIT ?1`, values...)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var s Summary
+		var startedAt, endedAt sql.NullInt64
+		if err := rows.Scan(&s.ID, &s.Directory, &startedAt, &endedAt, &s.Commands, &s.Turns, &s.Question, &s.Command); err != nil {
+			return nil, err
+		}
+		s.StartedAt, s.EndedAt = fromSeconds(startedAt), fromSeconds(endedAt)
+		found = append(found, s)
+	}
+	return found, rows.Err()
+}
+
+// Bytes는 기록이 차지하는 크기다. 아직 본 파일로 옮기지 않은 내용과, 구조를 바꿀 때 남긴 사본도 더한다.
+func (h *History) Bytes() (size int64) {
+	for _, path := range []string{h.path, h.path + "-wal", h.backup} {
+		if info, err := os.Stat(path); err == nil { // 뒤의 둘은 없을 수 있다
+			size += info.Size()
+		}
+	}
+	return size
 }
 
 func (h *History) Output(id int64) (output string, err error) {

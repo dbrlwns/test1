@@ -2,6 +2,8 @@ package server
 
 import (
 	"fmt"
+	"path/filepath"
+	"slices"
 	"strings"
 	"unicode"
 	"unicode/utf8"
@@ -11,13 +13,33 @@ import (
 	"exgo/internal/history"
 )
 
+// view는 목록에 무엇을 보여 줄지다. Tab을 누르면 다음 것으로 바뀐다.
+type view int
+
+const (
+	viewAll view = iota
+	viewCommands
+	viewTurns
+	viewSessions
+	viewCount
+)
+
+func (v view) String() string { return [...]string{"전체", "명령만", "대화만", "세션별"}[v] }
+
 // search는 Ctrl+B / 로 여는 기록 검색 화면이다. 목록을 보여 주다가, 하나를 고르면 그 출력이나 대화를 보여 준다.
 type search struct {
-	history *history.History
-	word    string
-	found   []history.Entry
-	chosen  int
-	err     error
+	history  *history.History
+	view     view
+	word     string
+	found    []history.Entry   // 찾은 기록
+	sessions []history.Summary // 찾은 세션. viewSessions일 때만 쓴다.
+	chosen   int               // 목록에서 고른 줄
+	bytes    int64             // 기록 파일의 크기
+	message  string            // 다음 키를 누를 때까지 맨 아랫줄에 보여 줄 말
+	err      error
+
+	session int64   // 0이 아니면 이 세션의 기록만 보는 중
+	outer   *search // 세션으로 들어오기 전의 화면. Esc를 누르면 돌아간다.
 
 	reading bool   // 고른 기록을 읽는 중
 	text    string // 읽고 있는 출력이나 대화
@@ -32,16 +54,47 @@ func newSearch(h *history.History) *search {
 	return s
 }
 
+// find는 기록을 다시 찾고, 맨 윗줄을 고른다.
 func (s *search) find() {
-	s.found, s.err = s.history.Find(s.word)
+	s.found, s.sessions, s.chosen, s.err = nil, nil, 0, nil
+	if s.view == viewSessions {
+		s.sessions, s.err = s.history.Sessions(s.word)
+	} else {
+		kind := map[view]history.Kind{viewAll: history.All, viewCommands: history.Commands, viewTurns: history.Turns}[s.view]
+		s.found, s.err = s.history.Find(history.Query{Word: s.word, Kind: kind, Session: s.session})
+	}
 	if s.err != nil {
 		s.err = fmt.Errorf("기록을 읽지 못했어요: %w", s.err)
 	}
-	s.chosen = 0
+	s.bytes = s.history.Bytes()
+}
+
+// refresh는 기록을 지운 뒤에 다시 찾는다. 지운 자리에 온 다음 기록을 고른다.
+func (s *search) refresh() {
+	chosen := s.chosen
+	s.find()
+	s.choose(chosen)
+}
+
+func (s *search) choose(i int) {
+	s.chosen = max(min(i, s.count()-1), 0)
+}
+
+// count는 목록의 줄 수다. 찾은 기록과 찾은 세션 중 하나는 늘 비어 있다.
+func (s *search) count() int { return len(s.found) + len(s.sessions) }
+
+// nextView는 Tab을 눌렀을 때 바뀔 화면이다. 세션 안에서는 세션 목록을 건너뛴다.
+func (s *search) nextView() view {
+	next := (s.view + 1) % viewCount
+	if next == viewSessions && s.session != 0 {
+		next = viewAll
+	}
+	return next
 }
 
 // key는 키 하나를 처리한다. 검색 화면을 닫아야 하면 true를 돌려준다.
 func (s *search) key(key string) (closed bool) {
+	s.message = ""
 	if s.asking {
 		s.answer(key)
 		return false
@@ -51,10 +104,20 @@ func (s *search) key(key string) (closed bool) {
 	case "\x04", "\x1b[3~": // Ctrl+D, Delete
 		s.ask()
 		return false
+	case "\x13": // Ctrl+S
+		s.enterSession()
+		return false
 	case "\x1b", "\x03": // Esc, Ctrl+C
-		closed = !s.reading
-		s.reading = false
-		return closed
+		switch {
+		case s.reading:
+			s.reading = false
+		case s.outer != nil:
+			*s = *s.outer
+			s.refresh() // 세션 안에서 지운 기록이 있을 수 있다
+		default:
+			return true
+		}
+		return false
 	case "\x1b[A", "\x1bOA": // ↑
 		step = -1
 	case "\x1b[B", "\x1bOB": // ↓
@@ -71,9 +134,16 @@ func (s *search) key(key string) (closed bool) {
 
 	switch {
 	case step != 0:
-		s.chosen = max(min(s.chosen+step, len(s.found)-1), 0)
+		s.choose(s.chosen + step)
+	case key == "\t":
+		s.view = s.nextView()
+		s.find()
 	case key == "\r":
-		if len(s.found) > 0 {
+		switch {
+		case s.count() == 0:
+		case s.view == viewSessions:
+			s.enterSession()
+		default:
 			s.text, s.err = s.read(s.found[s.chosen])
 			s.reading, s.top = s.err == nil, -1
 		}
@@ -90,13 +160,49 @@ func (s *search) key(key string) (closed bool) {
 	return false
 }
 
+// chosenSession은 고른 줄이 속한 세션이다. 세션을 구분하기 전의 기록이면 0이다.
+func (s *search) chosenSession() int64 {
+	if s.view == viewSessions {
+		return s.sessions[s.chosen].ID
+	}
+	return session(s.found[s.chosen])
+}
+
+// enterSession은 고른 줄이 속한 세션으로 들어가, 그 칸에서 한 일을 순서대로 보여 준다.
+// 기록에서 들어왔으면 앞뒤를 바로 볼 수 있게 그 기록을 고른 채로 둔다. 찾던 말은 비운다. 그래야 앞뒤가 빠지지 않는다.
+func (s *search) enterSession() {
+	if s.count() == 0 || s.session != 0 {
+		return
+	}
+	id := s.chosenSession()
+	if id == 0 {
+		s.message = "세션을 구분하기 전에 저장한 기록이라, 어느 칸에서 했는지 알 수 없어요."
+		return
+	}
+	outer := *s
+	outer.reading = false
+	*s = search{history: s.history, session: id, outer: &outer}
+	s.find()
+	if outer.view != viewSessions {
+		from := outer.found[outer.chosen]
+		s.choose(slices.IndexFunc(s.found, func(e history.Entry) bool { return same(e, from) }))
+	}
+}
+
+func same(a, b history.Entry) bool {
+	if a.Turn != nil && b.Turn != nil {
+		return a.Turn.ID == b.Turn.ID
+	}
+	return a.Command != nil && b.Command != nil && a.Command.ID == b.Command.ID
+}
+
 // ask는 고른 기록을 지울지 묻는다. 되돌릴 수 없어서 바로 지우지 않는다.
 func (s *search) ask() {
-	if len(s.found) == 0 {
+	if s.count() == 0 {
 		return
 	}
 	s.size = 0
-	if id := session(s.found[s.chosen]); id != 0 {
+	if id := s.chosenSession(); id != 0 {
 		s.size, s.err = s.history.SessionSize(id)
 	}
 	s.asking = s.err == nil
@@ -105,19 +211,17 @@ func (s *search) ask() {
 // answer는 지울지 물었을 때 누른 키를 처리한다. 정해 둔 키가 아니면 지우지 않는다.
 func (s *search) answer(key string) {
 	s.asking = false
-	e := s.found[s.chosen]
+	all := key == "a" || key == "A" || key == "ㅁ"
 	var err error
 	switch {
-	case key == "\r":
-		err = s.history.Delete(e)
-	case (key == "a" || key == "A" || key == "ㅁ") && s.size > 1:
-		err = s.history.DeleteSession(session(e))
+	case s.view == viewSessions && key == "\r", s.view != viewSessions && all && s.size > 1:
+		err = s.history.DeleteSession(s.chosenSession())
+	case s.view != viewSessions && key == "\r":
+		err = s.history.Delete(s.found[s.chosen])
 	default:
 		return
 	}
-	chosen := s.chosen
-	s.find()
-	s.chosen = max(min(chosen, len(s.found)-1), 0) // 지운 자리에 온 다음 기록을 고른다.
+	s.refresh()
 	s.reading = false
 	if err != nil {
 		s.err = fmt.Errorf("기록을 지우지 못했어요: %w", err)
@@ -146,23 +250,23 @@ func (s *search) read(e history.Entry) (string, error) {
 
 // draw는 창을 가득 채우는 줄들과 커서가 놓일 열을 만든다. 커서는 항상 첫 줄에 있다.
 func (s *search) draw(cols, rows int) (lines []string, cursor int) {
-	title := " 기록 검색: " + s.word
-	help := " ↑↓ 고르기 · Enter 내용 보기 · Ctrl+D 지우기 · Esc 닫기"
+	var title, corner string
 	var body []string
 	if s.reading {
 		e := s.found[s.chosen]
 		title = fmt.Sprintf(" %s  %s   (%s)", result(e), summary(e), directory(e))
-		help = " ↑↓ PageUp PageDown 넘기기 · Ctrl+D 지우기 · Esc 목록으로"
 		body = s.drawOutput(cols, max(rows-2, 0))
 	} else {
+		title = fmt.Sprintf(" 기록 검색(%s): %s", s.view, s.word)
+		if s.session != 0 {
+			title = fmt.Sprintf(" 이 세션에서 검색(%s): %s", s.view, s.word)
+		}
+		corner = "기록 파일 " + size(s.bytes) + " "
 		body = s.drawList(cols, max(rows-2, 0))
 	}
-
-	if s.asking {
-		help = " 지울까요? 되돌릴 수 없어요. Enter 지우기 · Esc 취소"
-		if s.size > 1 {
-			help = fmt.Sprintf(" 지울까요? 되돌릴 수 없어요. Enter 이것만 · A 이 칸 전체 %d개 · Esc 취소", s.size)
-		}
+	cursor = min(ansi.StringWidth(title), cols-1)
+	if gap := cols - ansi.StringWidth(title) - ansi.StringWidth(corner); gap > 1 { // 자리가 없으면 찾는 말을 먼저 보여 준다
+		title += strings.Repeat(" ", gap) + corner
 	}
 
 	lines = append(lines, "\x1b[1m"+fit(title, cols)+ansi.ResetStyle)
@@ -170,29 +274,83 @@ func (s *search) draw(cols, rows int) (lines []string, cursor int) {
 	for len(lines) < rows-1 {
 		lines = append(lines, fit("", cols))
 	}
-	lines = append(lines, "\x1b[7m"+fit(help, cols)+ansi.ResetStyle)
-	return lines, min(ansi.StringWidth(title), cols-1)
+	lines = append(lines, "\x1b[7m"+fit(" "+s.help(), cols)+ansi.ResetStyle)
+	return lines, cursor
+}
+
+// help는 맨 아랫줄에 보여 줄, 지금 누를 수 있는 키다.
+func (s *search) help() string {
+	switch {
+	case s.message != "":
+		return s.message
+	case s.asking && s.view == viewSessions:
+		return fmt.Sprintf("이 세션의 기록 %d개를 지울까요? 되돌릴 수 없어요. Enter 지우기 · Esc 취소", s.size)
+	case s.asking && s.size > 1:
+		return fmt.Sprintf("지울까요? 되돌릴 수 없어요. Enter 이것만 · A 이 칸 전체 %d개 · Esc 취소", s.size)
+	case s.asking:
+		return "지울까요? 되돌릴 수 없어요. Enter 지우기 · Esc 취소"
+	case s.reading && s.session != 0:
+		return "↑↓ PageUp PageDown 넘기기 · Ctrl+D 지우기 · Esc 목록으로"
+	case s.reading:
+		return "↑↓ PageUp PageDown 넘기기 · Ctrl+S 이 세션 · Ctrl+D 지우기 · Esc 목록으로"
+	case s.session != 0:
+		return fmt.Sprintf("↑↓ 고르기 · Enter 보기 · Tab %s · Ctrl+D 지우기 · Esc 돌아가기", s.nextView())
+	case s.view == viewSessions:
+		return fmt.Sprintf("↑↓ 고르기 · Enter 보기 · Tab %s · Ctrl+D 지우기 · Esc 닫기", s.nextView())
+	}
+	return fmt.Sprintf("↑↓ 고르기 · Enter 보기 · Tab %s · Ctrl+S 이 세션 · Ctrl+D 지우기 · Esc 닫기", s.nextView())
 }
 
 func (s *search) drawList(cols, rows int) (lines []string) {
 	switch {
 	case s.err != nil:
 		return []string{fit(" "+s.err.Error(), cols)}
-	case len(s.found) == 0:
+	case s.count() == 0:
 		return []string{fit(" 찾은 기록이 없어요", cols)}
 	}
 	first := max(s.chosen-rows+1, 0) // 고른 줄이 항상 보이게
-	for i := first; i < min(first+rows, len(s.found)); i++ {
-		e := s.found[i]
-		line := fit(fmt.Sprintf(" %s  %s  %s", e.Time().Format("01/02 15:04"), fit(result(e), 9), summary(e)), cols)
+	for i := first; i < min(first+rows, s.count()); i++ {
+		text, failed := "", false
+		if s.view == viewSessions {
+			text = sessionLine(s.sessions[i])
+		} else {
+			e := s.found[i]
+			text = fmt.Sprintf(" %s  %s  %s", e.Time().Format(timeFormat), fit(result(e), 9), summary(e))
+			failed = e.Command != nil && e.Command.Exited && e.Command.ExitCode != 0
+		}
+		line := fit(text, cols)
 		if i == s.chosen {
 			line = "\x1b[7m" + line + ansi.ResetStyle
-		} else if c := e.Command; c != nil && c.Exited && c.ExitCode != 0 {
+		} else if failed {
 			line = "\x1b[31m" + line + ansi.ResetStyle
 		}
 		lines = append(lines, line)
 	}
 	return lines
+}
+
+const timeFormat = "01/02 15:04"
+
+// sessionLine은 세션 하나를 한 줄로 보여 준다. 번호만으로는 무엇을 했는지 알 수 없어서, 처음 한 질문을 보여 준다.
+// Claude를 쓰지 않은 세션이면 처음 실행한 명령을 보여 준다.
+func sessionLine(s history.Summary) string {
+	first := "$ " + s.Command
+	if s.Question != "" {
+		first = "✻ " + s.Question
+	}
+	return fmt.Sprintf(" %s  %s  %s %s %s", s.StartedAt.Format(timeFormat), fit(filepath.Base(s.Directory), 12),
+		fit(fmt.Sprintf("명령 %d", s.Commands), 9), fit(fmt.Sprintf("대화 %d", s.Turns), 9), oneLine(first))
+}
+
+// size는 파일 크기를 읽기 쉬운 단위로 바꾼다.
+func size(bytes int64) string {
+	switch {
+	case bytes < 1000*1000:
+		return fmt.Sprintf("%dKB", (bytes+999)/1000)
+	case bytes < 1000*1000*1000:
+		return fmt.Sprintf("%.1fMB", float64(bytes)/1e6)
+	}
+	return fmt.Sprintf("%.1fGB", float64(bytes)/1e9)
 }
 
 func (s *search) drawOutput(cols, rows int) (lines []string) {
