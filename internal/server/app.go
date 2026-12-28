@@ -35,6 +35,8 @@ const (
 	secretGuide = "시크릿: exGo에는 저장하지 않아요. Claude와 zsh가 따로 남기는 기록은 그대로예요."
 	// greeting은 Claude 대화를 처음 기록하게 됐을 때 한 번 나온다.
 	greeting = "명령과 Claude 대화를 이 컴퓨터에만 저장해요. 보려면 Ctrl+B 떼고 /"
+	// unavailableGreeting은 기록 파일을 열지 못한 채 켜졌을 때 나온다.
+	unavailableGreeting = "기록 파일을 열지 못해서, 기록하지 않고 켰어요. 이유는 Ctrl+B 떼고 /"
 )
 
 // app은 칸들을 갖고 있으면서 키 입력을 나눠 주고 화면을 합쳐 그린다.
@@ -50,35 +52,21 @@ type app struct {
 
 	greeting string // 접속한 창에 한 번만 보여 줄 말
 
-	hooks     pane.Hooks // 칸을 만들 때 넘겨준다
-	directory string     // 셸이 시작하는 폴더
-	history   *history.History
-	changed   chan struct{} // 다시 그릴 것이 생겼다
-	leave     chan struct{} // 사용자가 화면만 닫으려고 한다
-	done      chan struct{} // 모든 셸이 끝났다
+	hooks       pane.Hooks       // 칸을 만들 때 넘겨준다
+	directory   string           // 셸이 시작하는 폴더
+	history     *history.History // 기록 파일. 열지 못했으면 nil이다
+	unavailable error            // 기록 파일을 열지 못한 이유
+	changed     chan struct{}    // 다시 그릴 것이 생겼다
+	leave       chan struct{}    // 사용자가 화면만 닫으려고 한다
+	done        chan struct{}    // 모든 셸이 끝났다
 }
 
 func newApp(dir string, cols, rows int) (*app, error) {
-	hookDir, err := pane.InstallHooks(dir)
-	if err != nil {
-		return nil, err
-	}
-	settings, claudeErr := claude.Install(dir)
-	records, err := history.Open(dir)
-	if err != nil {
-		return nil, fmt.Errorf("기록 파일을 열지 못했어요: %w", err)
-	}
-	if err := records.CloseLeftovers(); err != nil {
-		return nil, fmt.Errorf("지난 기록을 정리하지 못했어요: %w", err)
-	}
 	directory, _ := os.Getwd() // 폴더가 지워졌으면 알 수 없다. 그래도 셸은 띄운다.
-
-	a := &app{hooks: pane.Hooks{Zsh: hookDir, Claude: settings}, directory: directory, history: records, changed: make(chan struct{}, 1), leave: make(chan struct{}, 1), done: make(chan struct{})}
-	if claudeErr != nil { // 대화를 기록하지 못해도 셸은 쓸 수 있어야 한다.
-		a.hooks.Claude = ""
-		a.greeting = "Claude 대화를 기록할 준비를 하지 못했어요: " + claudeErr.Error()
-	} else if records.NewTurns {
-		a.greeting = greeting
+	a := &app{directory: directory, changed: make(chan struct{}, 1), leave: make(chan struct{}, 1), done: make(chan struct{})}
+	if err := a.startRecording(dir); err != nil { // 기록하지 못해도 셸은 쓸 수 있어야 한다.
+		a.unavailable = err
+		a.greeting = unavailableGreeting
 	}
 	a.setSize(cols, rows)
 	for _, width := range split(a.cols, equalShares(startPanes)) {
@@ -94,6 +82,33 @@ func newApp(dir string, cols, rows int) (*app, error) {
 		go a.watch(p)
 	}
 	return a, nil
+}
+
+// startRecording은 dir의 기록 파일을 열고, 셸과 Claude가 하는 일을 알려 주게 준비한다.
+// 실패하면 history가 nil로 남고, 아무것도 기록하지 않는다. 문제가 있는 기록 파일은 고치거나 지우지 않는다.
+func (a *app) startRecording(dir string) error {
+	var err error
+	// 기록 파일을 열지 못해도 이것은 있어야, 명령이 실행 중인 칸을 닫기 전에 물어볼 수 있다. 그래서 먼저 한다.
+	if a.hooks.Zsh, err = pane.InstallHooks(dir); err != nil {
+		return err
+	}
+	records, err := history.Open(dir)
+	if err != nil {
+		return err
+	}
+	if err := records.CloseLeftovers(); err != nil {
+		records.Close()
+		return err
+	}
+	a.history = records
+
+	if a.hooks.Claude, err = claude.Install(dir); err != nil { // 대화를 기록하지 못해도 명령은 기록한다.
+		a.hooks.Claude = ""
+		a.greeting = "Claude 대화를 기록할 준비를 하지 못했어요: " + err.Error()
+	} else if records.NewTurns {
+		a.greeting = greeting
+	}
+	return nil
 }
 
 // watch는 셸이 끝날 때까지 출력을 읽어 화면 표에 적고, 이 칸의 세션과 명령을 저장한다.
@@ -124,6 +139,9 @@ func (a *app) watch(p *pane.Pane) {
 
 // save는 칸의 세션과 명령을 저장한다. 세션은 막 열렸거나, 닫혔거나, 전에 저장하지 못했을 때만 저장한다.
 func (a *app) save(p *pane.Pane, session *history.Session, commands []*history.Command) {
+	if a.history == nil {
+		return
+	}
 	saveSession := session.ID == 0 || !session.EndedAt.IsZero()
 	if !saveSession && len(commands) == 0 {
 		return
@@ -146,12 +164,15 @@ func (a *app) save(p *pane.Pane, session *history.Session, commands []*history.C
 func (a *app) setProblem(err error) {
 	a.problem = ""
 	if err != nil {
-		a.problem = strings.ReplaceAll(err.Error(), "\n", ", ")
+		a.problem = fmt.Sprintf("%s (%s)", strings.ReplaceAll(err.Error(), "\n", ", "), a.history.Path())
 	}
 }
 
 // saveClaude는 칸 안의 Claude가 알려 준 질문이나 답변을 그 칸의 세션으로 저장한다.
 func (a *app) saveClaude(news *message.Claude) {
+	if a.history == nil {
+		return // 다른 때 켠 서버의 훅이 남아 있어도 여기서 멈춘다
+	}
 	turn := &history.Turn{Conversation: news.Conversation, Prompt: news.Prompt, Directory: news.Directory}
 	a.mu.Lock()
 	i := slices.IndexFunc(a.panes, func(p *pane.Pane) bool { return p.Key == news.Pane })
@@ -497,8 +518,10 @@ func (a *app) label(i int) string {
 		text = " Ctrl+B 떼고 → 누르면 이 칸으로"
 	case a.focus:
 		style, text = "\x1b[7m", " Ctrl+B 누르면 단축키 안내"
-		if a.problem != "" {
-			text = " 기록 저장 실패: " + a.problem
+		if a.unavailable != nil {
+			text = " 기록 안 됨 · 이유는 Ctrl+B 떼고 /"
+		} else if a.problem != "" {
+			text = " 기록 저장 실패 · 이유는 Ctrl+B 떼고 /"
 		} else if !a.panes[i].Records() {
 			text = " 지금 이 칸 · zsh가 아니라 기록 안 함"
 		} else if a.panes[i].Private() {
@@ -616,7 +639,7 @@ func (k *keyboard) command(key string) {
 		k.resizing = true
 	case "/", "\x1f":
 		a.mu.Lock()
-		a.search, a.drawn = newSearch(a.history), nil
+		a.search, a.drawn = newSearch(a.history, a.unavailable, a.problem), nil
 		a.mu.Unlock()
 		a.requestDraw()
 	case "d", "D", "ㅇ", "\x04":

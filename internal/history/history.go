@@ -7,6 +7,7 @@ package history
 import (
 	"database/sql"
 	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
 	"slices"
@@ -92,10 +93,13 @@ func Open(dir string) (*History, error) {
 	from, err := upgrade(db, dir)
 	if err != nil {
 		db.Close()
-		return nil, err
+		return nil, fmt.Errorf("%w (%s)", err, path)
 	}
 	return &History{db: db, path: path, backup: filepath.Join(dir, backupName), NewTurns: from < 2}, nil
 }
+
+// Path는 기록 파일의 위치다.
+func (h *History) Path() string { return h.path }
 
 func (h *History) Close() error { return h.db.Close() }
 
@@ -223,7 +227,12 @@ func (h *History) deleteFromBackup(id int64) error {
 // CloseLeftovers는 지난번에 끝을 적지 못한 세션과 명령을 닫는다. 서버가 갑자기 꺼지면 남는다.
 // 열려 있는 칸이 하나도 없을 때, 곧 서버가 막 켜졌을 때만 부른다.
 // 언제 끝났는지는 알 수 없으므로, 그 세션에서 마지막으로 확인한 시각을 적는다.
-func (h *History) CloseLeftovers() error {
+func (h *History) CloseLeftovers() (err error) {
+	defer func() {
+		if err != nil {
+			err = fmt.Errorf("%w (%s)", err, h.path)
+		}
+	}()
 	tx, err := h.db.Begin()
 	if err != nil {
 		return err

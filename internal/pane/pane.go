@@ -39,7 +39,7 @@ type Pane struct {
 
 // Hooks는 셸이 하는 일을 이 프로그램에 알리게 하는 파일들이다.
 type Hooks struct {
-	Zsh    string // InstallHooks가 알려 준 폴더
+	Zsh    string // InstallHooks가 알려 준 폴더. 비어 있으면 명령을 기록하지 않는다.
 	Claude string // claude.Install이 알려 준 설정 파일. 비어 있으면 Claude와 나눈 대화를 기록하지 않는다.
 }
 
@@ -51,7 +51,7 @@ func New(width, height int, hooks Hooks) (*Pane, error) {
 	shell.Env = append(os.Environ(), "TERM=xterm-256color", "TERM_PROGRAM=exgo", message.InsideKey+"=1")
 	key := rand.Text()
 	var record *recorder
-	if filepath.Base(shell.Path) == "zsh" {
+	if filepath.Base(shell.Path) == "zsh" && hooks.Zsh != "" {
 		record = newRecorder(screen)
 		shell.Env = append(shell.Env, record.env(hooks)...)
 		shell.Env = append(shell.Env, message.PaneKey+"="+key)

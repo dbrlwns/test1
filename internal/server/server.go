@@ -67,6 +67,9 @@ func Run(colsText, rowsText string) error {
 	if err != nil {
 		return err
 	}
+	if a.unavailable != nil {
+		fmt.Fprintln(os.Stderr, "기록하지 않고 켰어요:", a.unavailable) // server.log에 남는다
+	}
 	os.Remove(message.SocketPath(dir)) // 지난 서버가 갑자기 죽었으면 남아 있을 수 있다. 잠금을 얻었으니 쓰는 곳은 없다.
 	listener, err := net.Listen("unix", message.SocketPath(dir))
 	if err != nil {

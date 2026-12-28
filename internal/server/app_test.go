@@ -1,6 +1,7 @@
 package server
 
 import (
+	"errors"
 	"net"
 	"os"
 	"path/filepath"
@@ -51,7 +52,9 @@ func startIn(t *testing.T, dir, shell string, cols int) *app {
 		}
 		a.mu.Unlock()
 		<-a.done
-		a.history.Close()
+		if a.history != nil {
+			a.history.Close()
+		}
 	})
 	return a
 }
@@ -351,7 +354,8 @@ func TestResizePane(t *testing.T) {
 }
 
 func TestResizeLimits(t *testing.T) {
-	a := startApp(t, 81)
+	a := startZsh(t) // 크기를 몰아서 바꾸므로 /bin/sh는 쓸 수 없다. TestResizeWhileClosing의 설명을 보라.
+	a.resize(81, 24)
 	keys := keyboard{app: a}
 	keys.press([]byte(commandKey + "r" + strings.Repeat("\x1b[C", 50)))
 	expectWidths(t, a, "끝까지 넓힘", 80-minPaneWidth, minPaneWidth)
@@ -652,7 +656,7 @@ func TestDeleteInSearch(t *testing.T) {
 
 // 안내가 너비 80글자인 창에서 잘리면 안 된다. 맨 앞에 빈칸이 하나 붙는다.
 func TestGuidesFit(t *testing.T) {
-	for _, guide := range []string{commandGuide, resizeGuide, secretGuide, greeting} {
+	for _, guide := range []string{commandGuide, resizeGuide, secretGuide, greeting, unavailableGreeting} {
 		if width := ansi.StringWidth(guide) + 1; width > 80 {
 			t.Errorf("너비 %d: %s", width, guide)
 		}
@@ -681,7 +685,7 @@ func startSearch(t *testing.T) (a *app, ids []int64) {
 	check(a.history.Ask(&history.Turn{SessionID: ids[0], Prompt: "1", Question: "needle", AskedAt: at(20)}))
 	check(a.history.Save(&history.Command{SessionID: ids[0], Text: "last", StartedAt: at(30), Exited: true}))
 	a.mu.Lock()
-	a.search = newSearch(a.history)
+	a.search = newSearch(a.history, a.unavailable, a.problem)
 	a.mu.Unlock()
 	return a, ids
 }
@@ -798,5 +802,88 @@ func TestSize(t *testing.T) {
 		if got := size(bytes); got != want {
 			t.Errorf("size(%d) = %q, 기대한 값 %q", bytes, got, want)
 		}
+	}
+}
+
+// 기록 파일을 열 수 없어도 셸은 쓸 수 있어야 하고, 이유를 알려 줘야 하고, 그 파일을 건드리지 않아야 한다.
+func TestStartWithoutHistory(t *testing.T) {
+	dir := t.TempDir()
+	path := filepath.Join(dir, "history.db")
+	broken := strings.Repeat("망가진 기록 파일 ", 1000)
+	if err := os.WriteFile(path, []byte(broken), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	a := startZshIn(t, dir)
+	a.greet()
+	if a.notice != unavailableGreeting {
+		t.Errorf("기록하지 않는다고 알려야 하는데 %q", a.notice)
+	}
+
+	// 기록하지 않아도, 명령이 실행 중인 칸은 닫기 전에 물어봐야 한다.
+	a.send([]byte("echo $((6*7))ok; sleep 100\r"))
+	waitFor(t, "셸이 평소처럼 돌아야 한다", func() bool {
+		a.mu.Lock()
+		defer a.mu.Unlock()
+		return strings.Contains(a.panes[0].Screen.Render(), "42ok") && a.panes[0].Running()
+	})
+	keys := keyboard{app: a}
+	keys.press([]byte(commandKey + "w"))
+	if keys.asked == nil {
+		t.Error("실행 중인 명령이 있으면 닫기 전에 물어봐야 한다")
+	}
+	a.saveClaude(&message.Claude{Text: "질문"}) // 탈이 없어야 한다
+
+	keys.press([]byte(commandKey + "/"))
+	for _, key := range []string{"", "\t", "\t", "\t", "x", "\r", "\x04", "\x13", "\x1b[B"} {
+		keys.press([]byte(key))
+		lines, _ := a.search.draw(80, 24)
+		if text := ansi.Strip(strings.Join(lines, "")); !strings.Contains(text, "이유: ") || !strings.Contains(text, "지우거나 고치지 않아요") {
+			t.Fatalf("%q를 누른 뒤에 이유가 보이지 않는다: %q", key, text)
+		}
+	}
+	keys.press([]byte("\x1b"))
+	if a.searching() {
+		t.Error("Esc를 누르면 닫혀야 한다")
+	}
+
+	keys.press([]byte(commandKey + "w" + commandKey + "w"))
+	expect(t, a, 1, 0)
+	if after, err := os.ReadFile(path); err != nil || string(after) != broken {
+		t.Errorf("망가진 파일의 내용이 달라졌다(오류 %v)", err)
+	}
+}
+
+// 쓰는 도중에 저장이 안 되면 이유를 볼 수 있어야 하고, 다시 저장되면 그 말이 사라져야 한다.
+func TestSaveProblem(t *testing.T) {
+	a, _ := startSearch(t)
+	open := func() (screen string, rows int) {
+		a.mu.Lock()
+		defer a.mu.Unlock()
+		a.search = newSearch(a.history, a.unavailable, a.problem)
+		lines, _ := a.search.draw(80, 24)
+		// 줄이 바뀐 자리에서 낱말이 갈라지므로 빈칸을 모두 빼고 견준다.
+		return strings.ReplaceAll(ansi.Strip(strings.Join(lines, "")), " ", ""), len(lines)
+	}
+	set := func(err error) string {
+		a.mu.Lock()
+		defer a.mu.Unlock()
+		a.setProblem(err)
+		return a.label(a.focus)
+	}
+	if label := set(errors.New("디스크가 가득 찼다")); !strings.Contains(label, "기록 저장 실패") {
+		t.Errorf("아랫줄에 저장하지 못한다고 나와야 하는데 %q", label)
+	}
+	screen, rows := open()
+	for _, want := range []string{"디스크가가득찼다", "history.db)", "다른곳으로", "$last"} { // 이유, 위치, 방법, 지난 기록
+		if !strings.Contains(screen, want) {
+			t.Errorf("검색 화면에 %q가 보여야 한다: %q", want, screen)
+		}
+	}
+	if rows != 24 {
+		t.Errorf("화면이 %d줄, 기대한 값 24줄", rows)
+	}
+	set(nil)
+	if screen, _ := open(); strings.Contains(screen, "저장되지않고") {
+		t.Error("다시 저장되면 안내가 사라져야 한다")
 	}
 }

@@ -26,17 +26,23 @@ const (
 
 func (v view) String() string { return [...]string{"전체", "명령만", "대화만", "세션별"}[v] }
 
+// brokenGuide는 기록 파일에 문제가 있을 때 사용자가 할 수 있는 일이다.
+const brokenGuide = "파일이 망가졌다면, 기록 폴더에서 이름이 history.db로 시작하는 파일을 모두 다른 곳으로 옮긴 다음 " +
+	"칸을 모두 닫고 exGo를 다시 켜세요. 새 기록 파일로 시작해요. 지금 있는 파일은 exGo가 지우거나 고치지 않아요."
+
 // search는 Ctrl+B / 로 여는 기록 검색 화면이다. 목록을 보여 주다가, 하나를 고르면 그 출력이나 대화를 보여 준다.
 type search struct {
-	history  *history.History
-	view     view
-	word     string
-	found    []history.Entry   // 찾은 기록
-	sessions []history.Summary // 찾은 세션. viewSessions일 때만 쓴다.
-	chosen   int               // 목록에서 고른 줄
-	bytes    int64             // 기록 파일의 크기
-	message  string            // 다음 키를 누를 때까지 맨 아랫줄에 보여 줄 말
-	err      error
+	history     *history.History // 기록 파일을 열지 못했으면 nil이고, 이유가 unavailable에 있다
+	unavailable error
+	problem     string // 검색 화면을 열 때 저장이 안 되고 있었으면 그 이유
+	view        view
+	word        string
+	found       []history.Entry   // 찾은 기록
+	sessions    []history.Summary // 찾은 세션. viewSessions일 때만 쓴다.
+	chosen      int               // 목록에서 고른 줄
+	bytes       int64             // 기록 파일의 크기
+	message     string            // 다음 키를 누를 때까지 맨 아랫줄에 보여 줄 말
+	err         error
 
 	session int64   // 0이 아니면 이 세션의 기록만 보는 중
 	outer   *search // 세션으로 들어오기 전의 화면. Esc를 누르면 돌아간다.
@@ -48,8 +54,8 @@ type search struct {
 	top     int    // 화면 맨 위에 보이는 줄. -1이면 찾는 말이 처음 나오는 곳으로 간다.
 }
 
-func newSearch(h *history.History) *search {
-	s := &search{history: h}
+func newSearch(h *history.History, unavailable error, problem string) *search {
+	s := &search{history: h, unavailable: unavailable, problem: problem}
 	s.find()
 	return s
 }
@@ -57,6 +63,10 @@ func newSearch(h *history.History) *search {
 // find는 기록을 다시 찾고, 맨 윗줄을 고른다.
 func (s *search) find() {
 	s.found, s.sessions, s.chosen, s.err = nil, nil, 0, nil
+	if s.history == nil {
+		s.err = fmt.Errorf("기록 파일을 열지 못해서 기록하지 않고 있어요. 셸과 Claude는 평소처럼 쓸 수 있어요.\n\n이유: %w\n\n%s", s.unavailable, brokenGuide)
+		return
+	}
 	if s.view == viewSessions {
 		s.sessions, s.err = s.history.Sessions(s.word)
 	} else {
@@ -64,7 +74,7 @@ func (s *search) find() {
 		s.found, s.err = s.history.Find(history.Query{Word: s.word, Kind: kind, Session: s.session})
 	}
 	if s.err != nil {
-		s.err = fmt.Errorf("기록을 읽지 못했어요: %w", s.err)
+		s.err = fmt.Errorf("기록을 읽지 못했어요: %w (%s)\n\n%s", s.err, s.history.Path(), brokenGuide)
 	}
 	s.bytes = s.history.Bytes()
 }
@@ -181,7 +191,7 @@ func (s *search) enterSession() {
 	}
 	outer := *s
 	outer.reading = false
-	*s = search{history: s.history, session: id, outer: &outer}
+	*s = search{history: s.history, problem: s.problem, session: id, outer: &outer}
 	s.find()
 	if outer.view != viewSessions {
 		from := outer.found[outer.chosen]
@@ -261,8 +271,14 @@ func (s *search) draw(cols, rows int) (lines []string, cursor int) {
 		if s.session != 0 {
 			title = fmt.Sprintf(" 이 세션에서 검색(%s): %s", s.view, s.word)
 		}
-		corner = "기록 파일 " + size(s.bytes) + " "
+		if s.history != nil {
+			corner = "기록 파일 " + size(s.bytes) + " "
+		}
 		body = s.drawList(cols, max(rows-2, 0))
+		if s.problem != "" && s.err == nil { // 저장은 안 돼도 지난 기록은 볼 수 있으니, 목록 위에 함께 보여 준다
+			body = wrap("⚠ 지금 하는 일이 저장되지 않고 있어요.\n\n이유: "+s.problem+"\n\n"+brokenGuide+"\n\n", cols, max(rows-2, 0))
+			body = append(body, s.drawList(cols, max(rows-2-len(body), 0))...)
+		}
 	}
 	cursor = min(ansi.StringWidth(title), cols-1)
 	if gap := cols - ansi.StringWidth(title) - ansi.StringWidth(corner); gap > 1 { // 자리가 없으면 찾는 말을 먼저 보여 준다
@@ -283,6 +299,8 @@ func (s *search) help() string {
 	switch {
 	case s.message != "":
 		return s.message
+	case s.history == nil:
+		return "Esc 닫기"
 	case s.asking && s.view == viewSessions:
 		return fmt.Sprintf("이 세션의 기록 %d개를 지울까요? 되돌릴 수 없어요. Enter 지우기 · Esc 취소", s.size)
 	case s.asking && s.size > 1:
@@ -301,10 +319,18 @@ func (s *search) help() string {
 	return fmt.Sprintf("↑↓ 고르기 · Enter 보기 · Tab %s · Ctrl+S 이 세션 · Ctrl+D 지우기 · Esc 닫기", s.nextView())
 }
 
+// wrap은 글을 창 너비에 맞게 여러 줄로 나눈다. rows줄을 넘으면 뒤를 자른다.
+func wrap(text string, cols, rows int) (lines []string) {
+	for _, line := range strings.Split(ansi.Wrap(text, max(cols-2, 1), ""), "\n") {
+		lines = append(lines, fit(" "+line, cols))
+	}
+	return lines[:min(len(lines), rows)]
+}
+
 func (s *search) drawList(cols, rows int) (lines []string) {
 	switch {
 	case s.err != nil:
-		return []string{fit(" "+s.err.Error(), cols)}
+		return wrap(s.err.Error(), cols, rows)
 	case s.count() == 0:
 		return []string{fit(" 찾은 기록이 없어요", cols)}
 	}
