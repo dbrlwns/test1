@@ -905,6 +905,17 @@ func TestStartWithoutHistory(t *testing.T) {
 // 쓰는 도중에 저장이 안 되면 이유를 볼 수 있어야 하고, 다시 저장되면 그 말이 사라져야 한다.
 func TestSaveProblem(t *testing.T) {
 	a, _ := startSearch(t)
+	// 칸이 켜지면서 세션을 저장하면 문제가 지워진다. 두 칸이 모두 저장한 뒤에 시험해야 한다.
+	waitFor(t, "세션 저장", func() bool {
+		a.mu.Lock()
+		defer a.mu.Unlock()
+		for _, p := range a.active.panes {
+			if p.Session == 0 {
+				return false
+			}
+		}
+		return true
+	})
 	open := func() (screen string, rows int) {
 		a.mu.Lock()
 		defer a.mu.Unlock()
