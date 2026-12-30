@@ -15,7 +15,7 @@
 html, body { height: 100%; margin: 0; }
 body {
   display: flex; flex-direction: column; overflow: hidden; background: var(--ground); color: var(--text);
-  font: 13px/1.5 -apple-system, "Apple SD Gothic Neo", sans-serif; user-select: none; -webkit-user-select: none; cursor: default;
+  font: 13px/1.5 -apple-system, "Segoe UI", "Apple SD Gothic Neo", "Malgun Gothic", sans-serif; user-select: none; -webkit-user-select: none; cursor: default;
 }
 button, input, select { font: inherit; color: inherit; }
 button { border: 0; background: none; border-radius: 6px; padding: 4px 10px; }
@@ -28,6 +28,7 @@ kbd { font: inherit; color: var(--muted); }
 
 /* 맨 위의 탭 줄. 왼쪽에는 맥의 창 단추 세 개가 놓인다. 단추의 자리가 정해져 있어서 높이는 그대로 두고 글자만 키운다. */
 #bar { display: flex; align-items: center; gap: 4px; height: 36px; padding: 0 10px 0 82px; background: var(--bar); --wails-draggable: drag; flex: none; font-size: calc(13px * min(var(--scale), 1.4)); }
+[data-system="windows"] #bar { padding-left: 10px; } /* 윈도우의 창 단추는 이 줄 위에 따로 있다 */
 #bar button, #bar .tab { --wails-draggable: no-drag; }
 #tabs { display: flex; gap: 2px; min-width: 0; }
 .tab { display: flex; align-items: center; gap: 7px; min-width: 0; max-width: 15.4em; padding: 4px 12px; color: var(--muted); }
@@ -78,11 +79,13 @@ section[role] { position: fixed; inset: 0; z-index: 30; display: flex; justify-c
 .card button { justify-self: end; background: var(--raised); border: 1px solid var(--line); }
 
 #guide .card { width: min(780px, calc(100% - 48px)); max-height: calc(100% - 48px); overflow-y: auto; outline: 0; }
+[data-system="windows"] #guide .card { width: min(960px, calc(100% - 48px)); }
 #guide header { display: flex; justify-content: space-between; align-items: center; }
 .keys { display: grid; grid-template-columns: 1fr 1fr; gap: 0 32px; }
 .keys h3 { margin: 12px 0 6px; font-size: 12px; font-weight: 500; color: var(--muted); }
 .keys div > h3:first-child { margin-top: 0; }
 .keys dl { display: grid; grid-template-columns: 108px 1fr; gap: 6px 12px; margin: 0; }
+[data-system="windows"] .keys dl { grid-template-columns: max-content 1fr; } /* 단축키의 이름이 길다 */
 .keys dt { white-space: nowrap; }
 .keys dd { margin: 0; word-break: keep-all; }
 .keys kbd { padding: 1px 6px; border-radius: 5px; background: var(--raised); border: 1px solid var(--line); color: var(--text); font-size: 12px; }

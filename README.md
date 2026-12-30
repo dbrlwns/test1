@@ -29,7 +29,7 @@ cd ~/Desktop/exGo && go run .
 
 Ctrl+B를 누르면 맨 아랫줄에 다음에 누를 수 있는 키가 나와요. 방향키는 **꼭 Ctrl에서 손을 떼고** 누르세요. Ctrl을 누른 채로 ← →를 누르면 맥이 바탕화면을 옮기는 단축키로 알아들어서, 이 프로그램까지 오지 않아요. 나머지 키는 Ctrl을 누르고 있어도 돼요. 한글 입력 상태에서 `N`이나 `W`가 바로 안 먹으면 Ctrl을 누른 채로 눌러 보세요.
 
-**맥 앱으로도 쓸 수 있어요.** 같은 셸과 기록을 창으로 보여 줘요. 자세한 내용은 [맥 앱](#맥-앱)에 있어요.
+**맥 앱으로도 쓸 수 있어요.** 같은 셸과 기록을 창으로 보여 줘요. 자세한 내용은 [맥 앱](#맥-앱)에 있어요. 윈도우 앱은 뼈대만 있고 아직 실행해 보지 않았어요([windows.md](windows.md)).
 
 아랫줄이 바뀌지 않으면 Ctrl+B가 이 프로그램에 도착하지 않은 거예요. herdr나 tmux 안에서 실행하면 그 프로그램이 Ctrl+B를 먼저 가져가니, 새 터미널 창에서 바로 실행하세요.
 
@@ -40,25 +40,31 @@ Ctrl+B를 누르면 맨 아랫줄에 다음에 누를 수 있는 키가 나와�
 ```
 exGo/
 ├── main.go                  터미널 판의 시작점. 화면 담당으로 돌지, 서버로 돌지 골라요
-├── desktop/                 맥 앱
+├── windows.md               윈도우 앱에서 확인할 것과 아직 안 되는 것
+├── desktop/                 맥 앱과 윈도우 앱
 │   ├── main.go              앱의 시작점. 창과 메뉴, 단축키를 만들어요
 │   ├── bridge.go            서버와 화면 사이에서 소식을 전해요
 │   ├── build.sh             exGo.app을 만들어요
+│   ├── build.ps1            윈도우에서 exGo.exe를 만들어요
 │   ├── hangul.test.mjs      hangul.js의 테스트
-│   ├── guide.test.mjs       단축키 안내에 빠진 단축키가 없는지 보는 테스트
+│   ├── guide.test.mjs       단축키 안내와 윈도우 단축키에 빠진 것이 없는지 보는 테스트
 │   └── frontend/            창 안의 화면
 │       ├── app.js           탭과 칸을 서버가 알려 준 대로 놓아요
 │       ├── terminal.js      칸 하나. 글자는 xterm.js가 그려요
 │       ├── hangul.js        한글이 낱자로 흩어지지 않게 해요
+│       ├── keys.js          윈도우의 단축키
 │       ├── history.js       기록 찾기 화면
 │       ├── look.js          글꼴과 색
 │       ├── bridge.js        bridge.go와 이야기해요
 │       └── xterm/           xterm.js 6.0.0. 남이 만든 것이라 고치지 않아요
 └── internal/
     ├── client/
-    │   └── client.go        화면 담당. 키를 보내고, 받은 그림을 보여 줘요
+    │   ├── connect.go       서버에 접속하고, 없으면 띄워요. 앱도 써요
+    │   ├── detach_*.go      서버를 창에서 떼어 내요. 맥용과 윈도우용이 따로 있어요
+    │   └── client.go        터미널 판의 화면. 키를 보내고, 받은 그림을 보여 줘요
     ├── server/
     │   ├── server.go        접속을 받고 그림을 보내요
+    │   ├── lock_*.go        서버가 하나만 돌게 해요. 맥용과 윈도우용이 따로 있어요
     │   ├── desktop.go       맥 앱에는 칸마다 따로 보내고, 앱이 시킨 일을 해요
     │   ├── desktop_test.go  desktop.go의 테스트
     │   ├── app.go           키를 칸에 나눠 주고, 보고 있는 탭을 한 화면으로 합쳐요
@@ -73,7 +79,8 @@ exGo/
     │   └── help.go          단축키 화면
     ├── pane/
     │   ├── pane.go          칸 하나. 셸과 그 화면 표
-    │   ├── folder.go        칸의 셸이 지금 있는 폴더를 맥에 물어봐요
+    │   ├── terminal_*.go    셸을 가짜 터미널에 띄우고, 셸이 있는 폴더를 알아내요. 맥용과 윈도우용이 따로 있어요
+    │   ├── terminal_test.go 맥과 윈도우에서 모두 도는 테스트
     │   ├── scroll.go        지나간 화면 올려 보기
     │   ├── scroll_test.go   scroll.go의 테스트
     │   ├── snapshot.go      지금 화면을 다른 터미널에 똑같이 그리는 신호를 만들어요
@@ -201,7 +208,7 @@ Ctrl+B 다음에 `N`을 누르면 이렇게 움직여요.
 
 `T`를 누르면 `addTab`이 새 탭을 만들고, 그 안에 칸 하나를 같은 방법으로 띄워요.
 
-새 칸과 새 탭은 **지금 칸에서 `cd`로 옮겨 간 폴더**에서 시작해요. 셸이 명령을 실행하는 중이면 물어볼 수 없어서, `pane/folder.go`가 셸 대신 맥에 물어봐요.
+새 칸과 새 탭은 **지금 칸에서 `cd`로 옮겨 간 폴더**에서 시작해요. 셸이 명령을 실행하는 중이면 물어볼 수 없어서, `pane/terminal_darwin.go`의 `folder`가 셸 대신 맥에 물어봐요.
 
 ## 칸이 닫히는 과정
 
@@ -370,7 +377,7 @@ SQLite는 보통 지운 글자를 파일 안에 그대로 남겨 두고 "빈자�
 | 마우스 바꾸기 | `server/mouse.go`. 누르면 `push`, 끌면 `drag`, 휠은 `roll`. 고른 글자를 정하는 곳은 `pane/scroll.go`의 `selected` |
 | 되살리는 내용 바꾸기 | `server/layout.go`의 `savedLayout`, `saveLayout`, `restore` |
 | 검색에서 이어 하기 바꾸기 | `server/app.go`의 `doAgain`. 셸이 준비됐을 때 적는 일은 `pane/pane.go`의 `Prepare`, `Prepared` |
-| 맥 앱의 단축키와 메뉴 바꾸기 | `desktop/main.go`의 `menu`. 서버에 바로 시키지 않는 일은 `frontend/app.js`의 `commands`. 단축키 안내는 `frontend/index.html`의 `guide` |
+| 맥 앱의 단축키와 메뉴 바꾸기 | `desktop/main.go`의 `menu`. 서버에 바로 시키지 않는 일은 `frontend/app.js`의 `commands`. 단축키 안내는 `frontend/index.html`의 `guide`, 윈도우의 단축키는 `frontend/keys.js` |
 | 맥 앱에 새로운 일 시키기 | `message/desktop.go`의 `Action`, `server/desktop.go`의 `do` |
 | 맥 앱의 모습 바꾸기 | `desktop/frontend/style.css`, 터미널의 색은 `look.js` |
 | 단축키 화면 바꾸기 | `server/help.go`의 `shortcuts`. 단축키를 더하면 여기에도 적어요 |

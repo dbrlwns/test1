@@ -1,5 +1,6 @@
 // 기록 찾기 화면. 찾고 지우는 일은 서버가 하고, 여기서는 보여 주기만 한다.
 import { send } from "./bridge.js";
+import { label, pressed, windows } from "./keys.js";
 
 const $ = (id) => document.getElementById(id);
 const views = ["전체", "명령", "대화", "세션"];
@@ -60,7 +61,7 @@ function line(row, i) {
   const item = element("li");
   item.dataset.kind = row.kind;
   item.setAttribute("role", "option");
-  const detail = element("small", "", `${row.time} · ${row.folder.split("/").pop() || "/"} · `);
+  const detail = element("small", "", `${row.time} · ${row.folder.split(/[/\\]/).pop() || "/"} · `);
   detail.append(element("span", row.failed ? "failed" : "", row.result));
   item.append(element("b", "", (row.kind === "turn" ? "✻ " : "") + row.title.replaceAll("\n", " ")), detail);
   item.addEventListener("click", () => choose(i));
@@ -83,7 +84,7 @@ function choose(i) {
 export function read(result) {
   if (result.search !== search) return;
   if (result.close) return close();
-  if (result.problem) return actions(result.problem);
+  if (result.problem) return actions(label(result.problem));
   if (result.number !== chosen) return;
   record = result;
   const row = rows[chosen];
@@ -124,7 +125,7 @@ function actions(message = "") {
     if (row.session && !session) bar.append(button("앞뒤 보기", () => enter(row)));
   }
   if (session) bar.append(button("돌아가기", leave));
-  bar.append(button("지우기 ⌘⌫", () => { asking = true; actions(); }));
+  bar.append(button(label("지우기 ⌘⌫"), () => { asking = true; actions(); }));
 }
 
 function again() {
@@ -168,7 +169,7 @@ function keydown(event) {
     if (asking) { asking = false; actions(); } else if (session) leave(); else close();
   } else if (event.key === "Enter" && event.target === $("word")) again();
   else if (event.key === "Tab" && event.target === $("word") && !event.shiftKey) { session = null; show((view + 1) % views.length); }
-  else if (event.key === "Backspace" && event.metaKey && rows.length) { asking = true; actions(); }
+  else if ((windows ? pressed(event) === "Ctrl+Shift+Backspace" : event.key === "Backspace" && event.metaKey) && rows.length) { asking = true; actions(); }
   else return;
   event.preventDefault();
 }

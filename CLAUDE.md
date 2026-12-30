@@ -7,7 +7,7 @@ Go를 배우며 만드는 다중 터미널이다. 루트의 `main.go`와 `intern
 | 폴더 | 내용 |
 |---|---|
 | 루트 | 메인 프로젝트. `level4`의 코드를 역할별 폴더로 나눈 데서 시작했다 |
-| `desktop` | 메인 프로젝트의 맥 앱(Wails v3, xterm.js). 같은 모듈이고 `internal`을 함께 쓴다 |
+| `desktop` | 메인 프로젝트의 맥 앱과 윈도우 앱(Wails v3, xterm.js). 같은 모듈이고 `internal`을 함께 쓴다 |
 | `level0` | Go 문법과 활용 25장. 장마다 폴더 하나에 설명과 실행 예제 |
 | `level1` | 셸 하나를 PTY에 띄우고 진짜 터미널과 잇기 |
 | `level2` | 화면을 둘로 나누고 칸 이동 |
@@ -50,6 +50,12 @@ cd level0 && go test -run 'TestSplit/세_칸' ./16_testing
 
 ```bash
 node --test desktop/*.test.mjs
+```
+
+윈도우 앱은 맥에서 빌드까지만 확인할 수 있다. `internal`이나 `desktop`의 Go 코드를 고치면 이것도 돌린다.
+
+```bash
+CGO_ENABLED=0 GOOS=windows go vet ./...
 ```
 
 - 메인 프로젝트, `level0`(22장), `level3`, `level4`는 `go-sqlite3` 때문에 cgo와 C 컴파일러가 필요하고, 첫 빌드가 느리다.
@@ -108,7 +114,7 @@ node --test desktop/*.test.mjs
 - `app.active`가 nil이면 서버가 끝나는 중이다. 이때 칸을 더하면 나중에 `done`을 두 번 닫게 된다. 칸을 쓰기 전에 `focused()`가 nil인지 확인한다.
 - 탭 줄은 탭이 2개 이상일 때만 있다(`top`). 그래서 탭이 1개와 2개 사이를 오갈 때 모든 칸의 높이가 바뀐다. `layout`은 가려진 탭의 칸도 맞춘다.
 - 위아래로 놓으면 위 칸의 안내 줄이 구분선을 겸한다. 칸마다 바로 아래에 안내 줄이 하나씩 있는 셈이다.
-- 새 칸의 폴더는 `Pane.Folder`가 맥의 `proc_pidinfo`로 알아낸다. 맥에서만 빌드된다.
+- 새 칸의 폴더는 `Pane.Folder`가 맥의 `proc_pidinfo`로 알아낸다.
 - `watch`는 셸이 끝난 칸을 `remove`로 목록에서 먼저 빼고 나서 `Close`한다. 순서를 바꾸면 다른 고루틴의 `layout`이 닫힌 칸의 크기를 바꾸려다 경쟁 상태가 생긴다. `level2`~`level4`에는 옛 순서가 남아 있다.
 - `closePane`(Ctrl+B W)은 `Hangup`으로 셸에 SIGHUP만 보낸다. 칸을 목록에서 빼는 일은 `exit`와 똑같이 `watch`가 한다. bash는 켜지는 몇 밀리초 동안 이 신호를 놓칠 수 있어서, 1초 뒤에도 살아 있으면 강제로 끝낸다.
 - 명령이 실행 중이면 닫기 전에 묻는다. `recorder.running`으로 알기 때문에, 기록하지 않는 명령은 묻지 못한다. 물어본 칸은 `keyboard.asked`에 두고 다른 키를 누르면 지운다. 참/거짓이 아니라 칸을 적어 두는 것은, 그사이 그 칸이 저절로 닫혔을 때 다른 칸을 묻지 않고 닫지 않기 위해서다.
@@ -178,9 +184,19 @@ node --test desktop/*.test.mjs
 - Finder에서 켜면 `TERM`, `LANG`이 없고 `PATH`도 짧다. `likeTerminal`이 `LANG`을 정하고 `message.LoginKey`를 켜서, 셸이 로그인 셸로 뜬다. 터미널 판에서는 로그인 셸로 띄우지 않는다.
 - 앱을 자동으로 확인할 때 뒤에서 보내는 클릭과 키는 진짜와 다르다. 제목 줄이 클릭을 가로채는 버그는 뒤에서 누르면 보이지 않았고, 한글은 뒤에서 치면 낱자로 끊긴다. 진짜 마우스와 입력기로 확인한다. `HOME`은 `open --env HOME=…`으로 바꾼다.
 
+### 윈도우 앱 (메인 프로젝트)
+
+- 아직 윈도우에서 실행해 보지 않은 뼈대다. 확인할 것과 안 되는 것은 `windows.md`에 있다. 확인하거나 만들면 거기서 지운다.
+- 운영체제마다 다른 코드는 `terminal`, `detached`, `lock` 세 곳뿐이고 `_darwin.go`와 `_windows.go`에 있다. 다른 파일에서 `syscall`의 맥 전용 함수를 부르지 않는다.
+- 터미널 판(`main.go`, `client.go`)은 `!windows`다. `Connect`는 앱도 쓰므로 `connect.go`에 따로 둔다.
+- 기록하지 않는다. `startRecording`이 `errNotYet`을 돌려준다. PowerShell에는 `hooks.zsh`에 해당하는 것이 없다. 덕분에 SQLite를 열지 않아 `CGO_ENABLED=0`으로 빌드된다.
+- 가짜 터미널(ConPTY)은 셸이 끝나도 닫지 않으면 `Read`가 끝나지 않는다. 닫을 때는 남은 출력을 누가 읽을 때까지 멈출 수 있어서, `closeConsole`은 잠금을 푼 뒤에 닫는다.
+- Wails 3.2.0의 윈도우판은 `/ [ ] = - ,`와 Enter가 든 메뉴 단축키를 알아듣지 못한다(누른 키를 `oem_2`, `return`으로 부른다). 그래서 메뉴를 만들지 않고 `keys.js`가 단축키를 받는다. 화면의 글은 맥의 단축키로 쓰고 `label`로 바꾼다.
+- 윈도우의 웹 화면은 크로미움이라 `hangul.js`를 쓰지 않는다.
+
 ### 서버와 클라이언트 (메인 프로젝트, level4)
 
-- 실행 파일은 하나다. 클라이언트가 서버를 찾지 못하면 자기 자신을 `server <열> <행>`으로 다시 실행하고, `main.go`가 그것을 보고 서버로 돌린다. `Setsid`로 창에서 떼어 내고, `server.lock`의 `flock`으로 하나만 돌게 한다.
+- 실행 파일은 하나다. 클라이언트가 서버를 찾지 못하면 자기 자신을 `server <열> <행>`으로 다시 실행하고, `main.go`가 그것을 보고 서버로 돌린다. `detached`(맥은 `Setsid`)로 창에서 떼어 내고, `server.lock`을 `lock`(맥은 `flock`)으로 잠가 하나만 돌게 한다.
 - 셸, 화면 합치기, Ctrl+B 해석, 검색은 모두 서버가 한다. 클라이언트는 키와 창 크기를 보내고 받은 그림을 그대로 출력한다. 주고받는 내용은 `message.go`의 `Request`와 `Reply`(gob)가 전부다.
 - 지금 접속한 창은 `serve`의 지역 변수 `client`이고 그 반복문만 만진다. 다른 고루틴은 `joined`, `left`, `leave` 채널로 알린다. 새 창이 접속하면 이전 창은 끊긴다.
 - Ctrl+B를 눌렀다는 상태는 `app`이 아니라 창마다 있는 `keyboard`에 둔다. 창이 바뀔 때 다음 창으로 넘어가면 안 되기 때문이다.

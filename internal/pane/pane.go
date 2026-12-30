@@ -8,16 +8,12 @@ import (
 	"image"
 	"io"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"strings"
-	"syscall"
-	"time"
 
 	"charm.land/cvt"
 	uv "github.com/charmbracelet/ultraviolet"
 	"github.com/charmbracelet/x/ansi"
-	"github.com/creack/pty"
 
 	"exgo/internal/history"
 	"exgo/internal/message"
@@ -39,8 +35,7 @@ type Pane struct {
 	Offered string
 	Scroll  *Scroll // 위로 올려 보는 화면. 올려 보지 않으면 nil
 
-	shell    *exec.Cmd
-	terminal *os.File  // 가짜 터미널(PTY)
+	terminal *terminal // 셸과 가짜 터미널. 운영체제마다 다르다(terminal_darwin.go, terminal_windows.go)
 	recorder *recorder // 명령 기록 담당. zsh가 아니면 nil
 	pen      uv.Style  // 다음에 출력할 글자의 색과 모양
 	held     []byte    // 도중에 끊긴 신호. 나머지가 오면 이어서 적는다
@@ -59,10 +54,7 @@ type Hooks struct {
 
 // New는 directory에서 셸을 하나 띄워 칸을 만든다. 그사이 지워진 폴더면 서버가 켜진 폴더에서 띄운다.
 func New(width, height int, directory string, hooks Hooks) (*Pane, error) {
-	shell := exec.Command(shellPath())
-	if os.Getenv(message.LoginKey) != "" {
-		shell.Args = append(shell.Args, "-l")
-	}
+	shell := shellCommand()
 	if info, err := os.Stat(directory); err == nil && info.IsDir() {
 		shell.Dir = directory
 	}
@@ -76,7 +68,7 @@ func New(width, height int, directory string, hooks Hooks) (*Pane, error) {
 		shell.Env = append(shell.Env, record.env(hooks)...)
 		shell.Env = append(shell.Env, message.PaneKey+"="+key)
 	}
-	terminal, err := pty.StartWithSize(shell, winsize(width, height))
+	terminal, err := startTerminal(shell, width, height)
 	if err != nil {
 		return nil, err
 	}
@@ -85,7 +77,6 @@ func New(width, height int, directory string, hooks Hooks) (*Pane, error) {
 		Screen:   screen,
 		Key:      key,
 		Modes:    map[ansi.Mode]bool{},
-		shell:    shell,
 		terminal: terminal,
 		recorder: record,
 	}
@@ -236,6 +227,9 @@ func (p *Pane) WheelKeys(lines int) []byte {
 	return []byte(strings.Repeat(key+"B", lines))
 }
 
+// Folder는 셸이 지금 있는 폴더다. 셸이 끝났으면 빈 글자를 돌려준다.
+func (p *Pane) Folder() string { return p.terminal.folder() }
+
 // Place는 칸을 창의 x열 y줄에 놓고 크기를 맞춘다.
 func (p *Pane) Place(x, y, width, height int) {
 	p.X, p.Y = x, y
@@ -247,7 +241,7 @@ func (p *Pane) Place(x, y, width, height int) {
 		p.erasePrompt()
 	}
 	p.Screen.Resize(width, height)
-	pty.Setsize(p.terminal, winsize(width, height))
+	p.terminal.resize(width, height)
 }
 
 // erasePrompt는 zsh가 입력을 기다리고 있으면 프롬프트 줄을 지운다. 너비가 바뀌면 zsh가 옛 프롬프트의
@@ -266,31 +260,18 @@ func (p *Pane) erasePrompt() {
 }
 
 // Hangup은 셸에 터미널이 닫혔다고 알린다. 셸은 실행 중인 명령과 함께 끝나고, 그러면 Read가 오류를 돌려준다.
-// bash는 막 켜지는 동안 이 신호를 놓칠 때가 있어서, 1초가 지나도 끝나지 않으면 강제로 끝낸다.
 func (p *Pane) Hangup() {
 	if p.Running() {
 		// 신호를 받은 셸은 "zsh: hangup"처럼 출력이 아닌 말을 남기므로, 지금까지의 출력만 저장한다.
 		p.recorder.keep()
 		p.recorder.closing = true
 	}
-	p.shell.Process.Signal(syscall.SIGHUP)
-	time.AfterFunc(time.Second, func() { p.shell.Process.Kill() })
+	p.terminal.hangup()
 }
 
 // Close는 셸이 끝난 뒤에 남은 것들을 정리한다. 다른 고루틴이 이 칸을 더는 만지지 않을 때 부른다.
 func (p *Pane) Close() {
-	p.shell.Wait()
+	p.terminal.wait()
 	p.Screen.Close()
 	p.terminal.Close()
-}
-
-func winsize(width, height int) *pty.Winsize {
-	return &pty.Winsize{Cols: uint16(width), Rows: uint16(height)}
-}
-
-func shellPath() string {
-	if path := os.Getenv("SHELL"); path != "" {
-		return path
-	}
-	return "/bin/sh"
 }

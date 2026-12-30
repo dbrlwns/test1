@@ -1,4 +1,4 @@
-// 글꼴과 색. 이 맥에만 저장한다.
+// 글꼴과 색. 이 컴퓨터에만 저장한다.
 const saved = JSON.parse(localStorage.getItem("look") ?? "{}");
 export const choice = { font: "", fontSize: 13, theme: "system", ...saved };
 
@@ -19,7 +19,7 @@ const themeName = () => (choice.theme === "system" ? (system.matches ? "light" :
 export function look() {
   const font = choice.font.trim().replaceAll('"', "");
   return {
-    fontFamily: `${font ? `"${font}", ` : ""}ui-monospace, Menlo, "Apple SD Gothic Neo", monospace`,
+    fontFamily: `${font ? `"${font}", ` : ""}ui-monospace, Menlo, "Cascadia Mono", Consolas, "Apple SD Gothic Neo", "Malgun Gothic", monospace`,
     fontSize: choice.fontSize, lineHeight: 1.15,
     theme: themeName() === "light" ? light : dark,
     minimumContrastRatio: themeName() === "light" ? 4.5 : 1, // 어두운 화면에 맞춘 색을 쓰는 프로그램도 읽을 수 있게

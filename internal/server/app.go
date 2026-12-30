@@ -7,6 +7,7 @@ import (
 	"os"
 	"os/exec"
 	"regexp"
+	"runtime"
 	"slices"
 	"strings"
 	"sync"
@@ -44,6 +45,9 @@ const (
 	// unavailableGreeting은 기록 파일을 열지 못한 채 켜졌을 때 나온다.
 	unavailableGreeting = "기록 파일을 열지 못해서, 기록하지 않고 켰어요. 이유는 Ctrl+B 떼고 /"
 )
+
+// errNotYet은 기록에 문제가 생긴 것이 아니라 아직 만들지 않았다는 뜻이다. 윈도우의 PowerShell에는 zsh의 훅(hooks.zsh)에 해당하는 것이 없다.
+var errNotYet = errors.New("윈도우에서는 아직 명령과 Claude 대화를 기록하지 않아요. 셸과 Claude는 평소처럼 쓸 수 있어요.")
 
 // app은 칸들을 갖고 있으면서 키 입력을 나눠 주고 화면을 합쳐 그린다.
 type app struct {
@@ -87,6 +91,9 @@ func newApp(dir string, cols, rows int) (*app, error) {
 	if err := a.startRecording(dir); err != nil { // 기록하지 못해도 셸은 쓸 수 있어야 한다.
 		a.unavailable = err
 		a.greeting = unavailableGreeting
+		if err == errNotYet {
+			a.greeting = err.Error()
+		}
 	}
 	a.setSize(cols, rows)
 	if saved, ok := readLayout(dir); ok {
@@ -105,6 +112,9 @@ func newApp(dir string, cols, rows int) (*app, error) {
 // startRecording은 dir의 기록 파일을 열고, 셸과 Claude가 하는 일을 알려 주게 준비한다.
 // 실패하면 history가 nil로 남고, 아무것도 기록하지 않는다. 문제가 있는 기록 파일은 고치거나 지우지 않는다.
 func (a *app) startRecording(dir string) error {
+	if runtime.GOOS == "windows" {
+		return errNotYet
+	}
 	var err error
 	// 기록 파일을 열지 못해도 이것은 있어야, 명령이 실행 중인 칸을 닫기 전에 물어볼 수 있다. 그래서 먼저 한다.
 	if a.hooks.Zsh, err = pane.InstallHooks(dir); err != nil {

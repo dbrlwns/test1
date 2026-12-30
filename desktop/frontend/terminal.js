@@ -5,6 +5,7 @@ import { Unicode11Addon } from "./xterm/addon-unicode11.mjs";
 import { WebLinksAddon } from "./xterm/addon-web-links.mjs";
 import { send } from "./bridge.js";
 import { Hangul } from "./hangul.js";
+import { windows } from "./keys.js";
 import { look } from "./look.js";
 
 // 크기를 바꾸는 간격. 구분선을 끄는 동안 셸이 프롬프트를 다시 그릴 틈을 준다.
@@ -28,7 +29,7 @@ export class Pane {
     this.terminal.loadAddon(this.fitter);
     this.terminal.loadAddon(new Unicode11Addon());
     this.terminal.unicode.activeVersion = "11";
-    this.terminal.loadAddon(new WebLinksAddon((event, url) => event.metaKey && send("open", { text: url })));
+    this.terminal.loadAddon(new WebLinksAddon((event, url) => (windows ? event.ctrlKey : event.metaKey) && send("open", { text: url })));
     this.waiting = new Set(); // 아직 다 그리지 못한 출력. 칸이 먼저 닫히면 끝난 것으로 친다
   }
 
@@ -36,7 +37,8 @@ export class Pane {
   open() {
     const { terminal } = this;
     terminal.open(this.screen);
-    this.typeHangul();
+    if (!windows) this.typeHangul(); // 윈도우의 웹 화면(크로미움)은 한글 입력을 제대로 알려 줘서 xterm.js가 처리한다
+    this.screen.addEventListener("keydown", (event) => this.shortcut(event) && event.stopImmediatePropagation(), true);
     leaveAnswersToServer(terminal);
     // WebKit은 빈칸 대신 모양만 같은 다른 글자(U+00A0)를 줄 때가 있다. 셸은 그것을 빈칸으로 보지 않는다.
     terminal.onData((text) => this.type(text === "\u00a0" ? " " : text));
@@ -76,7 +78,7 @@ export class Pane {
       if (handle(event)) event.stopImmediatePropagation();
     }, true);
     first("input", (event) => hangul.input(event));
-    first("keydown", (event) => hangul.keydown(event) || this.shortcut(event));
+    first("keydown", (event) => hangul.keydown(event));
     first("keypress", () => hangul.keypress());
     first("mousedown", () => hangul.finish());
     screen.addEventListener("focusout", () => hangul.finish(), true);

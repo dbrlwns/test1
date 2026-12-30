@@ -67,6 +67,10 @@ func newSearch(h *history.History, unavailable error, problem string) *search {
 // find는 기록을 다시 찾고, 맨 윗줄을 고른다.
 func (s *search) find() {
 	s.found, s.sessions, s.chosen, s.err = nil, nil, 0, nil
+	if s.unavailable == errNotYet {
+		s.err = errNotYet
+		return
+	}
 	if s.history == nil {
 		s.err = fmt.Errorf("기록 파일을 열지 못해서 기록하지 않고 있어요. 셸과 Claude는 평소처럼 쓸 수 있어요.\n\n이유: %w\n\n%s", s.unavailable, brokenGuide)
 		return

@@ -55,17 +55,14 @@ func Run(colsText, rowsText string) error {
 		return err
 	}
 
-	// 서버는 하나만 돈다. 잠금은 서버가 갑자기 죽어도 저절로 풀린다.
-	lock, err := os.OpenFile(filepath.Join(dir, "server.lock"), os.O_CREATE|os.O_RDWR, 0o600)
+	// 서버는 하나만 돈다.
+	file, err := os.OpenFile(filepath.Join(dir, "server.lock"), os.O_CREATE|os.O_RDWR, 0o600)
 	if err != nil {
 		return err
 	}
-	defer lock.Close()
-	if err := syscall.Flock(int(lock.Fd()), syscall.LOCK_EX|syscall.LOCK_NB); err != nil {
-		if err == syscall.EWOULDBLOCK {
-			return nil // 다른 서버가 이미 돌고 있다
-		}
-		return err
+	defer file.Close()
+	if taken, err := lock(file); taken || err != nil {
+		return err // 다른 서버가 이미 돌고 있으면 nil이다
 	}
 
 	a, err := newApp(dir, cols, rows)

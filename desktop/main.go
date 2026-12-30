@@ -1,4 +1,4 @@
-// exGo의 맥 앱. 서버(internal/server)는 터미널 판과 똑같은 것을 쓰고, 화면만 창으로 보여 준다.
+// exGo의 데스크톱 앱(맥, 윈도우). 서버(internal/server)는 터미널 판과 똑같은 것을 쓰고, 화면만 창으로 보여 준다.
 //
 //	main.go    창과 메뉴를 만든다
 //	bridge.go  서버와 화면(frontend) 사이에서 소식을 전한다
@@ -10,6 +10,7 @@ import (
 	"fmt"
 	"io/fs"
 	"os"
+	"runtime"
 	"strings"
 
 	"github.com/wailsapp/wails/v3/pkg/application"
@@ -60,12 +61,15 @@ func run() error {
 		Mac:               application.MacOptions{ApplicationShouldTerminateAfterLastWindowClosed: true},
 		RawMessageHandler: func(_ application.Window, text string, _ *application.OriginInfo) { b.hear(text) },
 	}
-	if program, err := os.Executable(); err == nil && strings.Contains(program, ".app/Contents/MacOS/") {
-		b.notifier = notifications.New() // 맥은 앱 꾸러미(.app)로 켰을 때만 알림을 허락한다
+	program, _ := os.Executable()
+	if runtime.GOOS == "windows" || strings.Contains(program, ".app/Contents/MacOS/") { // 맥은 앱 꾸러미(.app)로 켰을 때만 알림을 허락한다
+		b.notifier = notifications.New()
 		options.Services = append(options.Services, application.NewService(b.notifier))
 	}
 	b.app = application.New(options)
-	b.app.Menu.Set(b.menu())
+	if runtime.GOOS == "darwin" { // 윈도우에서는 화면이 단축키를 직접 받는다(frontend/keys.js)
+		b.app.Menu.Set(b.menu())
+	}
 	b.window = b.app.Window.NewWithOptions(application.WebviewWindowOptions{
 		Title:            "exGo",
 		Width:            1100,
@@ -79,7 +83,7 @@ func run() error {
 	return b.app.Run()
 }
 
-// likeTerminal은 Finder에서 켰을 때 터미널에서 켠 것과 비슷하게 맞춘다. 서버와 셸이 이 환경을 물려받는다.
+// likeTerminal은 Finder나 윈도우 탐색기에서 켰을 때 터미널에서 켠 것과 비슷하게 맞춘다. 서버와 셸이 이 환경을 물려받는다.
 func likeTerminal() {
 	os.Setenv(message.LoginKey, "1")
 	if os.Getenv("LANG") == "" { // 없으면 셸과 여러 프로그램이 한글을 다루지 못한다
@@ -90,7 +94,7 @@ func likeTerminal() {
 	}
 }
 
-// menu는 창 위의 메뉴다. 단축키도 여기서 정한다. 바꾸면 단축키 안내(frontend/index.html의 guide)도 고친다. 고르면 화면(frontend/app.js의 commands)이 그 일을 한다.
+// menu는 맥의 메뉴다. 단축키도 여기서 정한다. 바꾸면 단축키 안내(frontend/index.html의 guide)와 윈도우의 단축키(frontend/keys.js)도 고친다. 고르면 화면(frontend/app.js의 commands)이 그 일을 한다.
 func (b *bridge) menu() *application.Menu {
 	menu := b.app.Menu.New()
 	add := func(m *application.Menu, label, key, command string) {

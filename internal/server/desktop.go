@@ -125,7 +125,7 @@ func (a *app) outputs(quiet bool) (outputs []message.Output) {
 
 func (a *app) state() *message.State {
 	s := &message.State{Active: slices.Index(a.tabs, a.active), Notice: desktopKeys.Replace(a.notice), Problem: a.problem}
-	if a.unavailable != nil {
+	if a.unavailable != nil && a.unavailable != errNotYet { // 고칠 수 없는 것을 계속 띄워 두지 않는다
 		s.Problem = a.unavailable.Error()
 	}
 	for _, t := range a.tabs {

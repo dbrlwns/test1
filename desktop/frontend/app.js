@@ -1,6 +1,7 @@
 // 창의 시작점. 서버가 알려 준 탭과 칸의 모습(state)대로 화면을 맞춘다. 탭과 칸을 만들고 없애는 일은 서버가 한다.
 import { listen, send } from "./bridge.js";
 import * as history from "./history.js";
+import { commandOf, label, windows } from "./keys.js";
 import { change, choice, onChange } from "./look.js";
 import { Pane } from "./terminal.js";
 
@@ -19,11 +20,7 @@ listen({
     if (found) history.found(found);
     if (record) history.read(record);
   },
-  command(name) {
-    // 안내를 보다가 단축키를 누르면, 안내를 닫아 한 일이 바로 보이게 한다. 글자 크기는 안내도 함께 바뀌므로 그대로 둔다.
-    if (!["guide", "close", "bigger", "smaller", "normal"].includes(name)) closeGuide();
-    commands[name] ? commands[name]() : send(name);
-  },
+  command: run,
   show(pane) { send("focus", { pane }); },
   goodbye(reason) {
     $("reason").textContent = reason;
@@ -31,6 +28,13 @@ listen({
     $("again").focus();
   },
 });
+
+// run은 메뉴나 단축키로 고른 일을 한다.
+function run(name) {
+  // 안내를 보다가 단축키를 누르면, 안내를 닫아 한 일이 바로 보이게 한다. 글자 크기는 안내도 함께 바뀌므로 그대로 둔다.
+  if (!["guide", "close", "bigger", "smaller", "normal"].includes(name)) closeGuide();
+  commands[name] ? commands[name]() : send(name);
+}
 
 // commands는 메뉴(desktop/main.go의 menu)에서 고른 일 중에 서버에 바로 넘기지 않는 것이다.
 const commands = {
@@ -72,7 +76,7 @@ function render(next) {
   });
   for (const box of [...$("stage").children]) if (!used.has(box)) box.remove();
 
-  $("notice").textContent = state.notice || (state.problem && `기록을 저장하지 못하고 있어요. 이유: ${state.problem}`);
+  $("notice").textContent = label(state.notice) || (state.problem && `기록을 저장하지 못하고 있어요. 이유: ${state.problem}`);
   $("notice").hidden = !$("notice").textContent;
   if (!dialog() && !(before instanceof HTMLInputElement)) focused()?.terminal.focus();
 }
@@ -107,8 +111,8 @@ function badges(tab, pane, i) {
   const other = tab.panes[1 - i];
   return [
     pane.private && "시크릿",
-    !pane.records && "zsh가 아니라 기록 안 함",
-    tab.zoomed && `크게 보는 중 ⇧⌘⏎${other?.alert ? ` · 옆 칸 ${other.alert}` : ""}`,
+    !pane.records && (windows ? "아직 기록 안 함" : "zsh가 아니라 기록 안 함"),
+    tab.zoomed && `크게 보는 중 ${label("⇧⌘⏎")}${other?.alert ? ` · 옆 칸 ${other.alert}` : ""}`,
     !tab.zoomed && pane.alert === "!" && "대답을 기다려요",
   ].filter(Boolean);
 }
@@ -118,7 +122,7 @@ function tabButton(tab, i) {
   button.className = "tab";
   button.dataset.alert = tab.alert;
   button.setAttribute("aria-selected", String(i === state.active));
-  button.title = `${tab.name} ⌘${i + 1}${{ "!": " · 대답을 기다려요", "✓": " · 답변이 끝났어요" }[tab.alert] ?? ""}`;
+  button.title = `${tab.name} ${label(`⌘${i + 1}`)}${{ "!": " · 대답을 기다려요", "✓": " · 답변이 끝났어요" }[tab.alert] ?? ""}`;
   button.append(Object.assign(document.createElement("span"), { textContent: tab.name }));
   onPress(button, () => send("tab", { number: i + 1 }));
   return button;
@@ -203,6 +207,20 @@ for (const [id, close] of [["settings", closeSettings], ["guide", closeGuide]]) 
 }
 
 // ---- 시작 ----
+
+if (windows) {
+  document.documentElement.dataset.system = "windows";
+  for (const key of document.querySelectorAll("kbd")) key.textContent = label(key.textContent);
+  for (const item of document.querySelectorAll("[title]")) item.title = label(item.title);
+  // 터미널보다 먼저 받아야 해서, 맨 바깥에서 내려가는 길(capture)에 듣는다.
+  window.addEventListener("keydown", (event) => {
+    const command = commandOf(event);
+    if (!command) return;
+    event.preventDefault();
+    event.stopImmediatePropagation();
+    if (!event.repeat || ["bigger", "smaller"].includes(command)) run(command);
+  }, true);
+}
 
 onPress($("add"), () => send("newTab"));
 onPress($("find"), history.open);

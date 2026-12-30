@@ -7,6 +7,7 @@ import (
 	"net"
 	"os"
 	"path/filepath"
+	"runtime"
 	"sync"
 	"time"
 
@@ -99,6 +100,9 @@ func (l *Link) Receive(message any) error {
 // 섞일 수 있어서 나만 열 수 있게 만든다.
 func DataDir() (string, error) {
 	base, err := os.UserConfigDir()
+	if runtime.GOOS == "windows" { // 위의 것은 회사 컴퓨터끼리 옮겨 다니는 폴더(Roaming)라, 이 컴퓨터에만 두는 곳을 쓴다
+		base, err = os.UserCacheDir()
+	}
 	if err != nil {
 		return "", err
 	}
