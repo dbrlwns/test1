@@ -23,11 +23,14 @@ button:hover { background: color-mix(in srgb, var(--text) 9%, transparent); }
 :focus-visible { outline: 2px solid var(--accent); outline-offset: -1px; }
 kbd { font: inherit; color: var(--muted); }
 
-/* 맨 위의 탭 줄. 왼쪽에는 맥의 창 단추 세 개가 놓인다. */
-#bar { display: flex; align-items: center; gap: 4px; height: 36px; padding: 0 10px 0 82px; background: var(--bar); --wails-draggable: drag; flex: none; }
+/* 글자 크기를 바꾸면 터미널이 아닌 곳도 --scale(look.js)만큼 커진다. 창의 크기에 맞출 때는 %를 쓴다. zoom 안에서 vw와 vh는 브라우저마다 다르게 계산한다. */
+#notice, .badges, .card, .sheet { zoom: var(--scale); }
+
+/* 맨 위의 탭 줄. 왼쪽에는 맥의 창 단추 세 개가 놓인다. 단추의 자리가 정해져 있어서 높이는 그대로 두고 글자만 키운다. */
+#bar { display: flex; align-items: center; gap: 4px; height: 36px; padding: 0 10px 0 82px; background: var(--bar); --wails-draggable: drag; flex: none; font-size: calc(13px * min(var(--scale), 1.4)); }
 #bar button, #bar .tab { --wails-draggable: no-drag; }
 #tabs { display: flex; gap: 2px; min-width: 0; }
-.tab { display: flex; align-items: center; gap: 7px; min-width: 0; max-width: 200px; padding: 4px 12px; color: var(--muted); }
+.tab { display: flex; align-items: center; gap: 7px; min-width: 0; max-width: 15.4em; padding: 4px 12px; color: var(--muted); }
 .tab span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .tab[aria-selected="true"] { background: var(--ground); color: var(--text); }
 .tab::before { content: ""; width: 7px; height: 7px; border-radius: 50%; flex: none; display: none; }
@@ -35,7 +38,7 @@ kbd { font: inherit; color: var(--muted); }
 .tab[data-alert="✓"]::before { display: block; background: var(--done); }
 .tab[data-alert="!"] { color: var(--wait); }
 #space { flex: 1; }
-#find { color: var(--muted); white-space: nowrap; }
+#find, #help { color: var(--muted); white-space: nowrap; }
 
 /* 탭 하나는 칸 하나나 둘이다. 가려진 탭도 크기를 재야 해서 display 대신 visibility로 숨긴다. */
 #stage { position: relative; flex: 1; min-height: 0; }
@@ -57,7 +60,7 @@ kbd { font: inherit; color: var(--muted); }
 .typing { position: absolute; z-index: 6; pointer-events: none; text-decoration: underline; white-space: pre; }
 
 #notice {
-  position: fixed; left: 50%; bottom: 22px; transform: translateX(-50%); max-width: min(640px, calc(100vw - 40px)); z-index: 20;
+  position: fixed; left: 50%; bottom: 22px; transform: translateX(-50%); max-width: min(640px, calc(100% - 40px)); z-index: 20;
   padding: 8px 16px; border-radius: 9px; background: var(--raised); border: 1px solid var(--line); box-shadow: var(--shadow);
 }
 
@@ -67,10 +70,24 @@ section[role] { position: fixed; inset: 0; z-index: 30; display: flex; justify-c
 .card p { white-space: pre-line; font-weight: 400; }
 .card label { display: flex; justify-content: space-between; align-items: center; gap: 12px; }
 .card input, .card select { width: 180px; padding: 4px 8px; border-radius: 6px; border: 1px solid var(--line); background: var(--ground); }
+.card select { /* 맥이 그려 주는 모양은 글자를 키우면 위아래가 잘린다 */
+  appearance: none; -webkit-appearance: none; background: var(--ground) no-repeat right 8px center / 10px
+  url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 10 6'%3E%3Cpath d='M1 1l4 4 4-4' fill='none' stroke='%23888' stroke-width='1.5'/%3E%3C/svg%3E");
+}
 .card button { justify-self: end; background: var(--raised); border: 1px solid var(--line); }
 
+#guide .card { width: min(780px, calc(100% - 48px)); max-height: calc(100% - 48px); overflow-y: auto; outline: 0; }
+#guide header { display: flex; justify-content: space-between; align-items: center; }
+.keys { display: grid; grid-template-columns: 1fr 1fr; gap: 0 32px; }
+.keys h3 { margin: 12px 0 6px; font-size: 12px; font-weight: 500; color: var(--muted); }
+.keys div > h3:first-child { margin-top: 0; }
+.keys dl { display: grid; grid-template-columns: 108px 1fr; gap: 6px 12px; margin: 0; }
+.keys dt { white-space: nowrap; }
+.keys dd { margin: 0; word-break: keep-all; }
+.keys kbd { padding: 1px 6px; border-radius: 5px; background: var(--raised); border: 1px solid var(--line); color: var(--text); font-size: 12px; }
+
 #history { align-items: flex-start; }
-.sheet { margin-top: 56px; width: min(940px, calc(100vw - 48px)); height: min(600px, calc(100vh - 90px)); display: flex; flex-direction: column; border-radius: 12px; background: var(--bar); border: 1px solid var(--line); box-shadow: var(--shadow); overflow: hidden; }
+.sheet { margin-top: 56px; width: min(940px, calc(100% - 48px)); height: min(600px, calc(100% - 90px)); display: flex; flex-direction: column; border-radius: 12px; background: var(--bar); border: 1px solid var(--line); box-shadow: var(--shadow); overflow: hidden; }
 .search { display: flex; align-items: center; padding: 0 16px; }
 #word { flex: 1; min-width: 0; height: 50px; border: 0; outline: 0; background: none; font-size: 16px; user-select: text; -webkit-user-select: text; }
 #size { color: var(--muted); font-size: 12px; white-space: nowrap; }
@@ -92,4 +109,8 @@ section[role] { position: fixed; inset: 0; z-index: 30; display: flex; justify-c
 #actions { display: flex; align-items: center; gap: 4px; min-height: 44px; padding: 0 10px; border-top: 1px solid var(--line); }
 #actions p { flex: 1; margin: 0 6px; color: var(--muted); }
 #actions .danger { color: var(--fail); }
-@media (max-width: 640px) { .found { grid-template-columns: 1fr; } #record { display: none; } #find kbd { display: none; } }
+@media (max-width: 640px) {
+  .found, .keys { grid-template-columns: 1fr; }
+  #record, #bar kbd { display: none; }
+  .keys > div + div { margin-top: 12px; }
+}

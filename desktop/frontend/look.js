@@ -38,10 +38,19 @@ let applied = () => {};
 export function onChange(handler) {
   applied = handler;
   system.addEventListener("change", apply);
-  document.documentElement.dataset.theme = themeName();
+  window.addEventListener("resize", dress);
+  dress();
 }
 
 function apply() {
-  document.documentElement.dataset.theme = themeName();
+  dress();
   applied();
+}
+
+// dress는 터미널이 아닌 곳(탭 줄, 기록, 안내)의 색과 크기를 맞춘다. 크기는 style.css가 --scale로 정한다.
+// 터미널의 글자를 줄여도 원래보다 작아지지 않고, 아주 키워도 기록의 목록과 내용이 창에 나란히 들어가는 만큼만 커진다.
+function dress() {
+  const root = document.documentElement;
+  root.dataset.theme = themeName();
+  root.style.setProperty("--scale", Math.max(Math.min(choice.fontSize / 13, innerWidth / 640, innerHeight / 420), 1));
 }

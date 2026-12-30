@@ -9,6 +9,8 @@ const panes = new Map(); // 칸의 열쇠 → Pane
 let state = { tabs: [], active: 0 };
 const active = () => state.tabs[state.active];
 const focused = () => active() && panes.get(active().panes[active().focus].key);
+// dialog는 터미널을 가리고 떠 있는 창이다. 여러 개면 맨 앞의 것이다(index.html에서 뒤에 적힌 것).
+const dialog = () => [...document.querySelectorAll("section[role]:not([hidden])")].at(-1);
 
 listen({
   update({ state: next, output, found, record }) {
@@ -17,7 +19,11 @@ listen({
     if (found) history.found(found);
     if (record) history.read(record);
   },
-  command(name) { commands[name] ? commands[name]() : send(name); },
+  command(name) {
+    // 안내를 보다가 단축키를 누르면, 안내를 닫아 한 일이 바로 보이게 한다. 글자 크기는 안내도 함께 바뀌므로 그대로 둔다.
+    if (!["guide", "close", "bigger", "smaller", "normal"].includes(name)) closeGuide();
+    commands[name] ? commands[name]() : send(name);
+  },
   show(pane) { send("focus", { pane }); },
   goodbye(reason) {
     $("reason").textContent = reason;
@@ -30,12 +36,14 @@ listen({
 const commands = {
   history: () => (history.isOpen() ? history.close() : history.open()),
   settings: () => openSettings(),
+  guide: () => ($("guide").hidden ? openGuide() : closeGuide()),
   bigger: () => change({ fontSize: choice.fontSize + 1 }),
   smaller: () => change({ fontSize: choice.fontSize - 1 }),
   normal: () => change({ fontSize: 13 }),
   nextPane: () => step(+1),
   previousPane: () => step(-1),
-  close: () => (history.isOpen() ? history.close() : send("close")), // 검색을 닫으려다 칸을 닫지 않게 한다
+  // 떠 있는 창을 닫으려다 칸을 닫지 않게 한다. 연결이 끝났다는 창은 닫을 것이 없다.
+  close: () => (dialog() ? { history: history.close, settings: closeSettings, guide: closeGuide }[dialog().id]?.() : send("close")),
 };
 for (let i = 1; i <= 9; i++) commands[`tab${i}`] = () => send("tab", { number: i });
 
@@ -66,7 +74,7 @@ function render(next) {
 
   $("notice").textContent = state.notice || (state.problem && `기록을 저장하지 못하고 있어요. 이유: ${state.problem}`);
   $("notice").hidden = !$("notice").textContent;
-  if (!history.isOpen() && $("settings").hidden && $("goodbye").hidden && !(before instanceof HTMLInputElement)) focused()?.terminal.focus();
+  if (!dialog() && !(before instanceof HTMLInputElement)) focused()?.terminal.focus();
 }
 
 function arrange(box, tab, visible) {
@@ -164,8 +172,35 @@ for (const id of ["font", "fontSize", "theme"]) {
 }
 $("settings").addEventListener("submit", (event) => { event.preventDefault(); closeSettings(); });
 $("settings").addEventListener("mousedown", (event) => { if (event.target === $("settings")) closeSettings(); });
-$("settings").addEventListener("keydown", (event) => { if (event.key === "Escape") closeSettings(); });
-onChange(() => { for (const pane of panes.values()) pane.restyle(); });
+onChange(() => {
+  $("fontSize").value = choice.fontSize; // 이 창을 띄운 채 ⌘+를 눌렀거나, 고를 수 없는 크기를 적었을 때
+  for (const pane of panes.values()) pane.restyle();
+});
+
+// ---- 단축키 안내 ----
+
+function openGuide() {
+  $("guide").hidden = false;
+  $("guide").querySelector(".card").focus(); // 창이 낮으면 화살표로 넘길 수 있다
+}
+
+function closeGuide() {
+  if ($("guide").hidden) return;
+  $("guide").hidden = true;
+  if (dialog()) dialog().querySelector("input, button").focus(); // 기록을 찾다가 열었으면 그리로 돌아간다
+  else focused()?.terminal.focus();
+}
+
+onPress($("help"), openGuide);
+$("closeGuide").addEventListener("click", closeGuide);
+$("guide").addEventListener("mousedown", (event) => { if (event.target === $("guide")) closeGuide(); });
+for (const [id, close] of [["settings", closeSettings], ["guide", closeGuide]]) {
+  $(id).addEventListener("keydown", (event) => {
+    if (event.key !== "Escape") return;
+    event.preventDefault(); // 닫으면 터미널이 입력을 받는다. 막지 않으면 이 Esc가 셸로도 들어가 다음 글자를 삼킨다.
+    close();
+  });
+}
 
 // ---- 시작 ----
 

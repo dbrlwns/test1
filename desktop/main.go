@@ -90,7 +90,7 @@ func likeTerminal() {
 	}
 }
 
-// menu는 창 위의 메뉴다. 단축키도 여기서 정한다. 고르면 화면(frontend/app.js의 commands)이 그 일을 한다.
+// menu는 창 위의 메뉴다. 단축키도 여기서 정한다. 바꾸면 단축키 안내(frontend/index.html의 guide)도 고친다. 고르면 화면(frontend/app.js의 commands)이 그 일을 한다.
 func (b *bridge) menu() *application.Menu {
 	menu := b.app.Menu.New()
 	add := func(m *application.Menu, label, key, command string) {
@@ -128,6 +128,7 @@ func (b *bridge) menu() *application.Menu {
 	}
 
 	menu.AddSubmenu("창").AddRole(application.Minimise).AddRole(application.Zoom).AddRole(application.ToggleFullscreen)
+	add(menu.AddSubmenu("도움말"), "단축키", "Cmd+/", "guide")
 
 	for role, label := range map[application.Role]string{ // Wails가 만든 항목은 이름이 영어다
 		application.About: "exGo에 대하여", application.Hide: "exGo 가리기", application.HideOthers: "다른 앱 가리기",

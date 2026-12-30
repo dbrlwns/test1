@@ -13,6 +13,7 @@
     <button id="add" title="새 탭 ⌘T" aria-label="새 탭">＋</button>
     <span id="space"></span>
     <button id="find" title="기록 찾기 ⌘F">기록 찾기 <kbd>⌘F</kbd></button>
+    <button id="help" title="단축키 ⌘/">단축키 <kbd>⌘/</kbd></button>
   </header>
   <main id="stage"></main>
   <div id="notice" role="status" hidden></div>
@@ -50,6 +51,54 @@
       </label>
       <button id="closeSettings" type="submit">닫기</button>
     </form>
+  </section>
+
+  <section id="guide" role="dialog" aria-label="단축키" hidden>
+    <div class="card" tabindex="-1">
+      <header><h2>단축키</h2><button id="closeGuide">닫기 <kbd>esc</kbd></button></header>
+      <div class="keys">
+        <div>
+          <h3>탭과 칸</h3>
+          <dl>
+            <dt><kbd>⌘T</kbd></dt><dd>새 탭</dd>
+            <dt><kbd>⌘1</kbd> ~ <kbd>⌘9</kbd></dt><dd>그 번호의 탭으로 가기</dd>
+            <dt><kbd>⌘D</kbd></dt><dd>칸을 둘로 나누기</dd>
+            <dt><kbd>⇧⌘D</kbd></dt><dd>두 칸을 좌우나 위아래로 바꾸기</dd>
+            <dt><kbd>⌘[</kbd> <kbd>⌘]</kbd></dt><dd>옆 칸으로 가기</dd>
+            <dt><kbd>⇧⌘⏎</kbd></dt><dd>지금 칸만 크게 보기, 되돌리기</dd>
+            <dt><kbd>⌘W</kbd></dt><dd>지금 칸 닫기</dd>
+            <dt><kbd>⌘Q</kbd></dt><dd>창만 닫기. 셸은 계속 돌아요</dd>
+          </dl>
+          <h3>화면</h3>
+          <dl>
+            <dt><kbd>⌘+</kbd> <kbd>⌘-</kbd> <kbd>⌘0</kbd></dt><dd>글자 크게, 작게, 원래대로</dd>
+            <dt><kbd>⌘,</kbd></dt><dd>글꼴과 색</dd>
+            <dt><kbd>⌘/</kbd></dt><dd>이 안내 열고 닫기</dd>
+          </dl>
+        </div>
+        <div>
+          <h3>기록</h3>
+          <dl>
+            <dt><kbd>⌘F</kbd></dt><dd>지난 명령과 Claude 대화 찾기</dd>
+            <dt><kbd>⇧⌘P</kbd></dt><dd>시크릿 모드. 켠 동안에는 저장하지 않아요</dd>
+          </dl>
+          <h3>기록을 찾는 동안</h3>
+          <dl>
+            <dt><kbd>↑</kbd> <kbd>↓</kbd></dt><dd>기록 고르기</dd>
+            <dt><kbd>⏎</kbd></dt><dd>대화 잇기, 명령 다시 쓰기</dd>
+            <dt><kbd>tab</kbd></dt><dd>전체, 명령, 대화, 세션 바꾸기</dd>
+            <dt><kbd>⌘⌫</kbd></dt><dd>고른 기록 지우기</dd>
+          </dl>
+          <h3>글자와 마우스</h3>
+          <dl>
+            <dt><kbd>⇧⏎</kbd></dt><dd>Claude에서 줄 바꾸기</dd>
+            <dt>글자 끌기</dt><dd>고른 글자를 바로 복사</dd>
+            <dt><kbd>⌘</kbd> 클릭</dt><dd>주소 열기</dd>
+            <dt>구분선 끌기</dt><dd>칸 크기 바꾸기. 두 번 누르면 반반</dd>
+          </dl>
+        </div>
+      </div>
+    </div>
   </section>
 
   <section id="goodbye" role="alertdialog" aria-label="연결이 끝났어요" hidden>

@@ -45,6 +45,7 @@ exGo/
 │   ├── bridge.go            서버와 화면 사이에서 소식을 전해요
 │   ├── build.sh             exGo.app을 만들어요
 │   ├── hangul.test.mjs      hangul.js의 테스트
+│   ├── guide.test.mjs       단축키 안내에 빠진 단축키가 없는지 보는 테스트
 │   └── frontend/            창 안의 화면
 │       ├── app.js           탭과 칸을 서버가 알려 준 대로 놓아요
 │       ├── terminal.js      칸 하나. 글자는 xterm.js가 그려요
@@ -149,8 +150,9 @@ open ~/Desktop/exGo/desktop/build/exGo.app
 | ⌘W | 칸 닫기. 실행 중인 명령이 있으면 먼저 물어봐요 |
 | ⌘F | 기록 찾기. Enter로 대화를 잇거나 명령을 다시 써요 |
 | ⇧⌘P | 시크릿 모드 |
-| ⌘+ ⌘- ⌘0 | 글자 크기 |
+| ⌘+ ⌘- ⌘0 | 글자 크기. 터미널과 함께 탭 줄, 기록, 안내의 글자도 바뀌어요 |
 | ⌘, | 글꼴과 색 |
+| ⌘/ | 단축키 안내. 탭 줄 오른쪽의 "단축키"를 눌러도 열려요 |
 
 글자를 끌어서 고르면 바로 복사되고, 주소는 ⌘를 누른 채 누르면 열려요. 앱에서는 Ctrl+B를 쓰지 않아서, 누르면 셸로 들어가요.
 
@@ -368,7 +370,7 @@ SQLite는 보통 지운 글자를 파일 안에 그대로 남겨 두고 "빈자�
 | 마우스 바꾸기 | `server/mouse.go`. 누르면 `push`, 끌면 `drag`, 휠은 `roll`. 고른 글자를 정하는 곳은 `pane/scroll.go`의 `selected` |
 | 되살리는 내용 바꾸기 | `server/layout.go`의 `savedLayout`, `saveLayout`, `restore` |
 | 검색에서 이어 하기 바꾸기 | `server/app.go`의 `doAgain`. 셸이 준비됐을 때 적는 일은 `pane/pane.go`의 `Prepare`, `Prepared` |
-| 맥 앱의 단축키와 메뉴 바꾸기 | `desktop/main.go`의 `menu`. 서버에 바로 시키지 않는 일은 `frontend/app.js`의 `commands` |
+| 맥 앱의 단축키와 메뉴 바꾸기 | `desktop/main.go`의 `menu`. 서버에 바로 시키지 않는 일은 `frontend/app.js`의 `commands`. 단축키 안내는 `frontend/index.html`의 `guide` |
 | 맥 앱에 새로운 일 시키기 | `message/desktop.go`의 `Action`, `server/desktop.go`의 `do` |
 | 맥 앱의 모습 바꾸기 | `desktop/frontend/style.css`, 터미널의 색은 `look.js` |
 | 단축키 화면 바꾸기 | `server/help.go`의 `shortcuts`. 단축키를 더하면 여기에도 적어요 |
@@ -388,10 +390,10 @@ SQLite는 보통 지운 글자를 파일 안에 그대로 남겨 두고 "빈자�
 cd ~/Desktop/exGo && go test ./...
 ```
 
-맥 앱의 한글 입력은 Node.js로 따로 확인해요.
+맥 앱의 한글 입력과 단축키 안내는 Node.js로 따로 확인해요.
 
 ```bash
-cd ~/Desktop/exGo && node --test desktop/hangul.test.mjs
+cd ~/Desktop/exGo && node --test desktop/*.test.mjs
 ```
 
 `go run .` 대신 `go build`를 하면 `exgo`라는 실행 파일이 생겨요. 이 파일은 git에 올라가지 않게 해 뒀어요(`.gitignore`).

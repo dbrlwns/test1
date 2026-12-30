@@ -46,10 +46,10 @@ cd level0 && go test -race ./...
 cd level0 && go test -run 'TestSplit/세_칸' ./16_testing
 ```
 
-맥 앱은 `./desktop/build.sh`가 `desktop/build/exGo.app`으로 묶는다. Wails CLI와 Xcode는 필요 없다. 한글 입력의 테스트는 따로 있다.
+맥 앱은 `./desktop/build.sh`가 `desktop/build/exGo.app`으로 묶는다. Wails CLI와 Xcode는 필요 없다. 한글 입력과 단축키 안내의 테스트는 따로 있다.
 
 ```bash
-node --test desktop/hangul.test.mjs
+node --test desktop/*.test.mjs
 ```
 
 - 메인 프로젝트, `level0`(22장), `level3`, `level4`는 `go-sqlite3` 때문에 cgo와 C 컴파일러가 필요하고, 첫 빌드가 느리다.
@@ -171,6 +171,9 @@ node --test desktop/hangul.test.mjs
 - WebKit은 맥의 한글 입력기에서 composition 신호를 보내지 않고, 키를 눌렀다는 신호(229)보다 글자를 먼저 보낸다. `hangul.js`가 xterm.js보다 먼저 받아 처리한다. xterm.js를 새 판으로 바꿀 때는 https://github.com/xtermjs/xterm.js/issues/6284 가 고쳐졌는지 보고, 진짜 입력기로 다시 확인한다.
 - 제목 줄은 `MacTitleBarHidden`이어야 한다. `HiddenInset`은 맥의 도구 막대가 위쪽 클릭을 가져가 탭을 누를 수 없다.
 - 터미널 판의 단축키가 적힌 말(`notice` 등)은 `desktopKeys`가 앱의 단축키로 바꾼다. 안내 문구에 새 단축키를 쓰면 여기에도 더한다.
+- 메뉴(`main.go`의 `menu`)의 단축키를 바꾸면 `index.html`의 `#guide`도 고친다. 빠뜨리면 `guide.test.mjs`가 실패한다.
+- 터미널 위에 뜨는 창은 모두 `section[role]`이고 `dialog()`가 맨 앞의 것을 찾는다. 새로 만들면 `commands.close`(⌘W)에도 더한다. Esc로 닫을 때는 `preventDefault`를 해야 한다. 안 하면 Esc가 셸로도 들어가 다음 글자를 삼킨다.
+- 글자 크기는 하나다. `look.js`의 `dress`가 `--scale`을 정하고 `style.css`가 터미널이 아닌 곳을 그만큼 키운다. 새로 뜨는 창은 `.card`나 `.sheet`를 쓰면 따라간다. `zoom` 안에서는 `vw`, `vh`를 쓰지 않는다. WebKit과 크롬이 다르게 계산한다. `--scale`은 창의 너비를 640으로 나눈 값을 넘지 않아서, 좁은 창은 그냥 `@media (max-width: 640px)`로 맞추면 된다.
 - Finder에서 켜면 `TERM`, `LANG`이 없고 `PATH`도 짧다. `likeTerminal`이 `LANG`을 정하고 `message.LoginKey`를 켜서, 셸이 로그인 셸로 뜬다. 터미널 판에서는 로그인 셸로 띄우지 않는다.
 - 앱을 자동으로 확인할 때 뒤에서 보내는 클릭과 키는 진짜와 다르다. 제목 줄이 클릭을 가로채는 버그는 뒤에서 누르면 보이지 않았고, 한글은 뒤에서 치면 낱자로 끊긴다. 진짜 마우스와 입력기로 확인한다. `HOME`은 `open --env HOME=…`으로 바꾼다.
 
