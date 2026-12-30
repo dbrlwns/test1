@@ -172,6 +172,7 @@ node --test desktop/*.test.mjs
 - 제목 줄은 `MacTitleBarHidden`이어야 한다. `HiddenInset`은 맥의 도구 막대가 위쪽 클릭을 가져가 탭을 누를 수 없다.
 - 터미널 판의 단축키가 적힌 말(`notice` 등)은 `desktopKeys`가 앱의 단축키로 바꾼다. 안내 문구에 새 단축키를 쓰면 여기에도 더한다.
 - 메뉴(`main.go`의 `menu`)의 단축키를 바꾸면 `index.html`의 `#guide`도 고친다. 빠뜨리면 `guide.test.mjs`가 실패한다.
+- 가려진 탭과 칸은 `visibility`로 숨기면서 창 밖으로 밀어낸다(`style.css`). xterm.js는 창 안에 있으면 보이지 않아도 계속 그린다. `display: none`으로 숨기면 크기를 잴 수 없다.
 - 터미널 위에 뜨는 창은 모두 `section[role]`이고 `dialog()`가 맨 앞의 것을 찾는다. 새로 만들면 `commands.close`(⌘W)에도 더한다. Esc로 닫을 때는 `preventDefault`를 해야 한다. 안 하면 Esc가 셸로도 들어가 다음 글자를 삼킨다.
 - 글자 크기는 하나다. `look.js`의 `dress`가 `--scale`을 정하고 `style.css`가 터미널이 아닌 곳을 그만큼 키운다. 새로 뜨는 창은 `.card`나 `.sheet`를 쓰면 따라간다. `zoom` 안에서는 `vw`, `vh`를 쓰지 않는다. WebKit과 크롬이 다르게 계산한다. `--scale`은 창의 너비를 640으로 나눈 값을 넘지 않아서, 좁은 창은 그냥 `@media (max-width: 640px)`로 맞추면 된다.
 - Finder에서 켜면 `TERM`, `LANG`이 없고 `PATH`도 짧다. `likeTerminal`이 `LANG`을 정하고 `message.LoginKey`를 켜서, 셸이 로그인 셸로 뜬다. 터미널 판에서는 로그인 셸로 띄우지 않는다.

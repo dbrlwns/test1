@@ -40,14 +40,15 @@ kbd { font: inherit; color: var(--muted); }
 #space { flex: 1; }
 #find, #help { color: var(--muted); white-space: nowrap; }
 
-/* 탭 하나는 칸 하나나 둘이다. 가려진 탭도 크기를 재야 해서 display 대신 visibility로 숨긴다. */
+/* 탭 하나는 칸 하나나 둘이다. 가려진 탭도 크기를 재야 해서 display 대신 visibility로 숨긴다.
+   창 밖으로도 밀어낸다. xterm.js는 창 안에 있으면 보이지 않아도 계속 그려서 CPU를 쓴다. */
 #stage { position: relative; flex: 1; min-height: 0; }
-.panes { position: absolute; inset: 0; display: flex; visibility: hidden; }
-.panes.active { visibility: visible; }
+.panes { position: absolute; inset: 0; display: flex; }
+.panes:not(.active), .panes.zoomed .pane:not(.focused) { visibility: hidden; transform: translateX(-200vw); }
 .panes.stacked { flex-direction: column; }
 .pane { position: relative; min-width: 0; min-height: 0; flex: 1 1 0; padding: 8px 4px 6px 12px; }
-/* 크게 볼 때 가려진 칸도 제자리에 둔다. 화면에서 빼면 글자 크기를 잴 수 없어서, 되돌렸을 때 크기를 잘못 맞춘다. */
-.panes.zoomed .pane:not(.focused), .panes.zoomed .divider { visibility: hidden; }
+/* 크게 볼 때 가려진 칸도 display로 빼지 않는다. 화면에서 빼면 글자 크기를 잴 수 없어서, 되돌렸을 때 크기를 잘못 맞춘다. */
+.panes.zoomed .divider { visibility: hidden; }
 .panes.zoomed .pane.focused { position: absolute; inset: 0; }
 .panes:not(.zoomed) .pane:not(.focused):not(:only-child) .xterm { opacity: .55; }
 .screen { width: 100%; height: 100%; overflow: hidden; }
