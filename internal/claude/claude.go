@@ -2,7 +2,7 @@
 //
 // Claude Code에는 정해진 순간에 다른 프로그램을 불러 주는 훅이 있다. 서버가 Install로 훅 설정을 만들어 두면,
 // hooks.zsh가 claude를 그 설정과 함께 실행한다. Claude Code는 질문을 받았을 때, 답변이 끝났을 때, 허락을
-// 기다릴 때, 오류로 멈췄을 때 "exgo-hook hook <기록 폴더>"를 부르고, 그러면 Hook이 서버에 그 내용을 보낸다.
+// 기다릴 때, 오류로 멈췄을 때, 지난 대화를 이어서 켰을 때 "exgo-hook hook <기록 폴더>"를 부르고, 그러면 Hook이 서버에 그 내용을 보낸다.
 package claude
 
 import (
@@ -47,11 +47,17 @@ func Install(dir string) (settings string, err error) {
 		Timeout int    `json:"timeout"` // 초
 	}
 	type group struct {
-		Hooks []command `json:"hooks"`
+		Matcher string    `json:"matcher,omitempty"` // 비어 있으면 늘 부른다
+		Hooks   []command `json:"hooks"`
 	}
-	run := []group{{[]command{{"command", quote(hook) + " hook " + quote(dir), 5}}}}
+	commands := []command{{"command", quote(hook) + " hook " + quote(dir), 5}}
+	run := []group{{Hooks: commands}}
 	text, err := json.MarshalIndent(map[string]any{
-		"hooks": map[string][]group{"UserPromptSubmit": run, "Stop": run, "PermissionRequest": run, "StopFailure": run},
+		"hooks": map[string][]group{
+			"UserPromptSubmit": run, "Stop": run, "PermissionRequest": run, "StopFailure": run,
+			// 새로 켰을 때는 받지 않는다. 질문하기 전에는 이어 갈 대화가 없다.
+			"SessionStart": {{Matcher: "resume", Hooks: commands}},
+		},
 	}, "", "  ")
 	if err != nil {
 		return "", err
@@ -138,6 +144,8 @@ func parse(input io.Reader) (*message.Claude, error) {
 		news.Event = message.Waiting
 	case "StopFailure":
 		news.Event = message.Failed
+	case "SessionStart":
+		news.Event = message.Resumed
 	default:
 		return nil, fmt.Errorf("모르는 훅이에요: %q", event.Name)
 	}

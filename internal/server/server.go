@@ -4,6 +4,7 @@
 //	server.go  화면 담당의 접속을 받고 그림을 보낸다
 //	app.go     키 입력을 칸에 나눠 주고, 보고 있는 탭의 칸들을 한 화면으로 합쳐 그린다
 //	tab.go     탭과 칸을 만들고, 없애고, 제자리에 놓는다
+//	layout.go  서버가 꺼져도 되살릴 수 있게 배치를 적어 둔다
 //	mouse.go   마우스로 고르고, 올려 보고, 옮겨 간다
 //	search.go  검색 화면
 //	help.go    단축키 화면
@@ -145,6 +146,7 @@ func serve(a *app, joined, left <-chan *message.Link) {
 	}
 
 	quiet := time.NewTimer(cvt.SyncTimeout)
+	saving, waiting := time.NewTimer(layoutDelay), true // 바뀐 배치를 곧 적어 둔다
 	for {
 		select {
 		case c := <-joined:
@@ -158,17 +160,25 @@ func serve(a *app, joined, left <-chan *message.Link) {
 		case <-a.changed:
 			draw()
 			quiet.Reset(cvt.SyncTimeout)
+			if !waiting { // 출력이 끊이지 않아도 미뤄지지 않게, 기다리는 중이면 다시 맞추지 않는다
+				saving.Reset(layoutDelay)
+				waiting = true
+			}
 			time.Sleep(drawInterval)
 		case <-quiet.C:
 			// 프로그램이 화면을 그리다 말고 죽으면 화면 표가 잠시 옛 모습을 보여 준다.
 			// 조용해진 뒤에 한 번 더 그려서 마지막 모습을 맞춘다.
 			draw()
+		case <-saving.C:
+			waiting = false
+			a.saveLayout()
 		case <-a.leave:
 			goodbye(leftText)
 		case <-a.done:
+			a.forgetLayout()
 			goodbye(doneText)
 			return
-		case <-stopped:
+		case <-stopped: // 컴퓨터를 끄는 중일 수 있다. 적어 둔 배치는 다음에 되살리게 남긴다.
 			goodbye(stopText)
 			return
 		}

@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"os"
 	"os/exec"
+	"regexp"
 	"slices"
 	"strings"
 	"sync"
@@ -61,6 +62,9 @@ type app struct {
 
 	greeting string // 접속한 창에 한 번만 보여 줄 말
 
+	dir         string // 기록 폴더. 배치도 여기에 적어 둔다
+	savedLayout string // 마지막으로 적어 둔 배치. serve의 반복문만 만진다.
+
 	hooks       pane.Hooks       // 칸을 만들 때 넘겨준다
 	directory   string           // 첫 셸이 시작하는 폴더
 	history     *history.History // 기록 파일. 열지 못했으면 nil이다
@@ -72,13 +76,20 @@ type app struct {
 
 func newApp(dir string, cols, rows int) (*app, error) {
 	directory, _ := os.Getwd() // 폴더가 지워졌으면 알 수 없다. 그래도 셸은 띄운다.
-	a := &app{directory: directory, mouse: true, changed: make(chan struct{}, 1), leave: make(chan struct{}, 1), done: make(chan struct{})}
+	a := &app{dir: dir, directory: directory, mouse: true, changed: make(chan struct{}, 1), leave: make(chan struct{}, 1), done: make(chan struct{})}
 	if err := a.startRecording(dir); err != nil { // 기록하지 못해도 셸은 쓸 수 있어야 한다.
 		a.unavailable = err
 		a.greeting = unavailableGreeting
 	}
 	a.setSize(cols, rows)
-	if err := a.openTab(); err != nil {
+	if saved, ok := readLayout(dir); ok {
+		err := a.restore(saved)
+		if err == nil {
+			return a, nil
+		}
+		fmt.Fprintln(os.Stderr, "지난번 배치를 되살리지 못해서 새로 시작해요:", err)
+	}
+	if err := a.openTab(directory); err != nil {
 		return nil, err
 	}
 	return a, nil
@@ -122,6 +133,9 @@ func (a *app) watch(p *pane.Pane, directory string) {
 		commands := p.Update(buf[:n])
 		if p.Alert == alertWaiting && !p.Running() {
 			p.Alert = "" // 기다리던 Claude가 꺼졌다
+		}
+		if later := write(p, p.Prepared()); later != nil {
+			go later() // 셸은 받은 글자를 다시 출력한다. 여기서 기다리면 그 출력을 읽을 수 없어서 서로 멈춘다.
 		}
 		a.mu.Unlock()
 		a.save(p, session, commands) // 저장하는 동안 화면이 멈추지 않도록 잠금을 푼 뒤에 한다.
@@ -179,13 +193,14 @@ func (a *app) hearClaude(news *message.Claude) {
 		a.mu.Unlock()
 		return
 	}
-	happened := ""
+	p.Talk(news.Conversation)
+	happened, seen := "", t == a.active && t.shows(p)
 	switch news.Event {
 	case message.Asked:
 		p.Alert = ""
 	case message.Answered:
 		p.Alert, happened = alertDone, "답변을 마쳤어요"
-		if t == a.active {
+		if seen {
 			p.Alert = ""
 		}
 	case message.Waiting:
@@ -193,9 +208,12 @@ func (a *app) hearClaude(news *message.Claude) {
 	case message.Failed:
 		p.Alert, happened = alertWaiting, "오류로 멈췄어요"
 	}
-	if happened != "" && t != a.active && a.notice == "" {
+	if happened != "" && !seen && a.notice == "" {
 		number := slices.Index(a.tabs, t) + 1
 		a.notice = fmt.Sprintf("%d번 탭의 Claude가 %s. 보려면 Ctrl+B 떼고 %d", number, happened, number)
+		if t == a.active { // 옆 칸을 크게 보느라 가려져 있다
+			a.notice = fmt.Sprintf("가려진 칸의 Claude가 %s. 보려면 Ctrl+B 떼고 Z", happened)
+		}
 	}
 	a.mu.Unlock()
 	a.requestDraw()
@@ -336,6 +354,9 @@ func (a *app) frame() []byte {
 		rows[0] = moveTo(0, 0) + a.tabLine()
 	}
 	for i, p := range a.active.panes {
+		if !a.active.shows(p) {
+			continue
+		}
 		lines := strings.Split(p.Screen.Render(), "\n")
 		if p.Scroll != nil {
 			lines = p.Scroll.Draw()
@@ -450,9 +471,12 @@ func (a *app) label(i int) string {
 	if p.Private() {
 		text = " 시크릿 ·" + text
 	}
+	if t.zoomed {
+		text = strings.TrimRight(" 크게 보는 중(Z) "+t.panes[1-i].Alert, " ") + " ·" + text
+	}
 	text = ansi.Truncate(text, width, "…")
 	filler := " "
-	if t.stacked && i == 0 { // 아래 칸과의 구분선을 겸한다
+	if t.stacked && i == 0 && !t.zoomed { // 아래 칸과의 구분선을 겸한다
 		filler = "─"
 	}
 	return style + text + strings.Repeat(filler, width-ansi.StringWidth(text)) + ansi.ResetStyle
@@ -599,6 +623,8 @@ func (k *keyboard) command(key string) {
 		a.addTab()
 	case "s", "S", "ㄴ", "\x13":
 		a.turn()
+	case "z", "Z", "ㅋ", "\x1a":
+		a.zoom()
 	case "n", "N", "ㅜ", "\x0e":
 		a.addPane()
 	case "w", "W", "ㅈ", "ㅉ", "\x17":
@@ -655,16 +681,116 @@ func (a *app) covered() bool {
 	return a.search != nil || a.help != nil
 }
 
+// coverKey는 검색이나 단축키 화면에서 누른 키를 처리한다. 검색 화면이 부탁한 일 중에 다른 프로그램을
+// 기다려야 하는 것은 잠금을 푼 뒤에 한다.
 func (a *app) coverKey(key string) {
 	a.mu.Lock()
-	defer a.mu.Unlock()
-	if a.search != nil && a.search.key(key) {
-		a.search, a.drawn = nil, nil
-	}
+	defer a.requestDraw()
 	if a.help != nil && a.help.key(key) {
 		a.help, a.drawn = nil, nil
 	}
-	a.requestDraw()
+	s := a.search
+	if s == nil {
+		a.mu.Unlock()
+		return
+	}
+	if s.key(key) {
+		a.search, a.drawn = nil, nil
+	}
+	text, again := s.copying, s.again
+	s.copying, s.again = "", nil
+	var later func()
+	if again != nil {
+		later = a.doAgain(*again)
+	}
+	a.mu.Unlock()
+
+	if later != nil {
+		later()
+	}
+	if text != "" {
+		message, _ := copyText(text)
+		a.mu.Lock()
+		s.message = message
+		a.mu.Unlock()
+	}
+}
+
+// conversationID는 Claude가 정하는 대화 번호의 모양이다. 셸에 적을 글자라서 다른 것이 섞이면 쓰지 않는다.
+var conversationID = regexp.MustCompile(`^[0-9A-Za-z][0-9A-Za-z-]*$`)
+
+// resumeCommand는 대화를 이어 가는 명령이다. 번호가 이상하면 비어 있다.
+func resumeCommand(conversation string) string {
+	if !conversationID.MatchString(conversation) {
+		return ""
+	}
+	return "claude --resume " + conversation
+}
+
+// doAgain은 검색 화면에서 고른 기록을 칸에서 이어 하게 준비한다. 명령을 프롬프트에 적기만 하고, 실행은 사용자가 한다.
+// 하지 못하면 검색 화면을 그대로 두고 이유를 알린다. 잠근 채로 부르고, 돌려준 일은 잠금을 푼 뒤에 한다.
+func (a *app) doAgain(e history.Entry) (later func()) {
+	p, s := a.focused(), a.search
+	if p == nil {
+		return nil // 서버가 끝나는 중이다
+	}
+	var command, directory string
+	if e.Turn != nil {
+		if t, open := a.talking(e.Turn.Conversation); open != nil {
+			t.focus = slices.Index(t.panes, open)
+			a.activate(t)
+			a.layout() // 크게 보던 탭이면 보이는 칸이 바뀔 수 있다
+			a.search, a.notice = nil, "이 대화는 아직 켜져 있어서, 그 칸으로 왔어요."
+			return nil
+		}
+		if command = resumeCommand(e.Turn.Conversation); command == "" {
+			s.message = "대화 번호를 알 수 없어서 이어 갈 수 없어요."
+			return nil
+		}
+		var err error
+		if directory, err = a.history.DirectoryOf(e.Turn.Conversation); err != nil {
+			s.message = "대화한 폴더를 찾지 못했어요: " + err.Error()
+			return nil
+		}
+	} else {
+		command, directory = e.Command.Text, e.Command.Directory
+	}
+
+	if e.Turn != nil || !p.AtPrompt() { // 하던 일이 있는 칸은 건드리지 않는다
+		if len(a.tabs) == maxTabs {
+			s.message = fullNotice
+			return nil
+		}
+		if err := a.openTab(directory); err != nil {
+			s.message = "새 탭을 만들지 못했어요: " + err.Error()
+			return nil
+		}
+		p = a.focused()
+	}
+	a.search, a.drawn = nil, nil
+	p.Scroll = nil // 올려 보던 칸이면 적은 명령이 보이지 않는다
+	if !p.Records() {
+		a.notice = "zsh가 아니라서 명령을 적어 두지 못했어요."
+		return nil
+	}
+	a.notice = "명령을 적어 뒀어요. 실행하려면 Enter를 누르세요."
+	if _, err := os.Stat(directory); e.Turn != nil && err != nil { // 엉뚱한 폴더의 파일을 고치게 될 수 있으니 알린다
+		a.notice = "대화한 폴더가 없어져서 다른 폴더에서 열었어요. 그래도 이으려면 Enter를 누르세요."
+	}
+	p.Prepare(command)
+	return write(p, p.Prepared()) // 새 칸이면 아직 준비가 안 됐으니 watch가 적는다
+}
+
+// talking은 이 대화를 나누는 Claude가 켜져 있는 칸을 찾는다. 없으면 nil이다.
+func (a *app) talking(conversation string) (*tab, *pane.Pane) {
+	for _, t := range a.tabs {
+		for _, p := range t.panes {
+			if conversation != "" && p.Conversation() == conversation {
+				return t, p
+			}
+		}
+	}
+	return nil, nil
 }
 
 // ---- 올려 보기 ----
@@ -746,22 +872,23 @@ func (a *app) copyScroll() {
 	}
 }
 
-// copy는 글자를 복사하고 결과를 알린다. 다른 프로그램을 기다리므로 잠금을 푼 채로 부른다.
+// copy는 글자를 복사하고 결과를 안내 줄에 알린다. 잠금을 푼 채로 부른다.
 func (a *app) copy(text string) (copied bool) {
-	if err := copyText(text); err != nil {
-		a.setNotice("복사하지 못했어요: " + err.Error())
-		return false
-	}
-	a.setNotice(fmt.Sprintf("%d줄을 복사했어요. ⌘V로 붙여 넣으세요.", strings.Count(text, "\n")+1))
-	return true
+	message, copied := copyText(text)
+	a.setNotice(message)
+	return copied
 }
 
-// copyText는 글자를 맥의 클립보드에 넣는다. 터미널에 부탁하는 방법(OSC 52)은 맥의 기본 터미널이 받지 않는다.
-func copyText(text string) error {
+// copyText는 글자를 맥의 클립보드에 넣고, 사용자에게 보여 줄 결과를 돌려준다. 다른 프로그램을 기다리느라 멈출 수 있다.
+// 터미널에 부탁하는 방법(OSC 52)은 맥의 기본 터미널이 받지 않는다.
+func copyText(text string) (message string, copied bool) {
 	cmd := exec.Command("pbcopy")
 	cmd.Env = append(os.Environ(), "LC_ALL=en_US.UTF-8") // 없으면 한글이 깨질 수 있다
 	cmd.Stdin = strings.NewReader(text)
-	return cmd.Run()
+	if err := cmd.Run(); err != nil {
+		return "복사하지 못했어요: " + err.Error(), false
+	}
+	return fmt.Sprintf("%d줄을 복사했어요. ⌘V로 붙여 넣으세요.", strings.Count(text, "\n")+1), true
 }
 
 func (a *app) send(data []byte) {

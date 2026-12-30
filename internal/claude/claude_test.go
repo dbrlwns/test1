@@ -100,6 +100,7 @@ func TestParse(t *testing.T) {
 	for input, want := range map[string]message.Event{
 		`{"hook_event_name":"PermissionRequest","tool_name":"Bash"}`:                            message.Waiting,
 		`{"hook_event_name":"StopFailure","error":"rate_limit","last_assistant_message":"..."}`: message.Failed,
+		`{"hook_event_name":"SessionStart","source":"resume","session_id":"talk"}`:              message.Resumed,
 	} {
 		if news, err := parse(strings.NewReader(input)); err != nil || news.Event != want || news.Text != "" {
 			t.Errorf("%s를 읽은 결과가 %+v(오류 %v)", input, news, err)

@@ -52,6 +52,10 @@ type search struct {
 	asking  bool   // 고른 기록을 지울지 묻는 중
 	size    int    // 묻는 동안, 고른 기록과 같은 세션에 든 기록의 수
 	top     int    // 화면 맨 위에 보이는 줄. -1이면 찾는 말이 처음 나오는 곳으로 간다.
+
+	// 아래 둘은 검색 화면 밖에서 할 일이다. key가 적어 두면 app의 coverKey가 꺼내서 한다.
+	copying string         // 복사할 글
+	again   *history.Entry // 칸에서 이어서 할 기록
 }
 
 func newSearch(h *history.History, unavailable error, problem string) *search {
@@ -116,6 +120,19 @@ func (s *search) key(key string) (closed bool) {
 	case "\x13": // Ctrl+S
 		s.enterSession()
 		return false
+	case "\x12": // Ctrl+R
+		if e := s.entry(); e != nil {
+			s.again = e
+		}
+		return false
+	case "\x19": // Ctrl+Y
+		if e := s.entry(); e != nil {
+			s.copying, s.err = s.content(*e)
+			if s.err == nil && s.copying == "" {
+				s.message = "복사할 글이 없어요."
+			}
+		}
+		return false
 	case "\x1b", "\x03": // Esc, Ctrl+C
 		switch {
 		case s.reading:
@@ -160,6 +177,17 @@ func (s *search) key(key string) (closed bool) {
 		}
 	}
 	return false
+}
+
+// entry는 고른 기록이다. 목록이 비었거나 세션을 고르는 중이면 이유를 알리고 nil을 돌려준다.
+func (s *search) entry() *history.Entry {
+	if len(s.found) == 0 {
+		if len(s.sessions) > 0 {
+			s.message = "Enter로 세션에 들어가서, 명령이나 대화를 고른 다음 누르세요."
+		}
+		return nil
+	}
+	return &s.found[s.chosen]
 }
 
 // chosenSession은 고른 줄이 속한 세션이다. 세션을 구분하기 전의 기록이면 0이다.
@@ -230,16 +258,24 @@ func (s *search) answer(key string) {
 	}
 }
 
+// content는 기록에 저장된 출력이나 답변이다.
+func (s *search) content(e history.Entry) (string, error) {
+	if e.Turn != nil {
+		return s.history.AnswerOf(e.Turn.ID)
+	}
+	return s.history.Output(e.Command.ID)
+}
+
 // read는 고른 기록에서 보여 줄 글을 만든다.
 func (s *search) read(e history.Entry) (string, error) {
+	output, err := s.content(e)
 	if e.Turn != nil {
-		answer, err := s.history.AnswerOf(e.Turn.ID)
+		answer := output
 		if e.Turn.AnsweredAt.IsZero() {
 			answer = "(답변이 없어요. 아직 답하는 중이거나, 도중에 멈췄어요)"
 		}
 		return "❯ " + e.Turn.Question + "\n\n" + answer, err
 	}
-	output, err := s.history.Output(e.Command.ID)
 	switch {
 	case output != "":
 	case e.Command.Running():
@@ -299,16 +335,25 @@ func (s *search) help() string {
 		return fmt.Sprintf("지울까요? 되돌릴 수 없어요. Enter 이것만 · A 이 칸 전체 %d개 · Esc 취소", s.size)
 	case s.asking:
 		return "지울까요? 되돌릴 수 없어요. Enter 지우기 · Esc 취소"
-	case s.reading && s.session != 0:
-		return "↑↓ PageUp PageDown 넘기기 · Ctrl+D 지우기 · Esc 목록으로"
-	case s.reading:
-		return "↑↓ PageUp PageDown 넘기기 · Ctrl+S 이 세션 · Ctrl+D 지우기 · Esc 목록으로"
-	case s.session != 0:
-		return fmt.Sprintf("↑↓ 고르기 · Enter 보기 · Tab %s · Ctrl+D 지우기 · Esc 돌아가기", s.nextView())
 	case s.view == viewSessions:
 		return fmt.Sprintf("↑↓ 고르기 · Enter 보기 · Tab %s · Ctrl+D 지우기 · Esc 닫기", s.nextView())
+	case s.count() == 0 && s.session != 0:
+		return fmt.Sprintf("Tab %s · Esc 돌아가기", s.nextView())
+	case s.count() == 0:
+		return fmt.Sprintf("Tab %s · Esc 닫기", s.nextView())
 	}
-	return fmt.Sprintf("↑↓ 고르기 · Enter 보기 · Tab %s · Ctrl+S 이 세션 · Ctrl+D 지우기 · Esc 닫기", s.nextView())
+	again := "R 다시 쓰기"
+	if s.found[s.chosen].Turn != nil {
+		again = "R 대화 잇기"
+	}
+	if s.session == 0 {
+		again += " S 세션"
+	}
+	keys := "Ctrl+ " + again + " Y 복사 D 지우기"
+	if s.reading {
+		return "↑↓ 넘기기 · " + keys + " · Esc 목록으로"
+	}
+	return fmt.Sprintf("Enter 보기 · Tab %s · %s · Esc 뒤로", s.nextView(), keys)
 }
 
 // wrap은 글을 창 너비에 맞게 여러 줄로 나눈다. rows줄을 넘으면 뒤를 자른다.

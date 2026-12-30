@@ -26,15 +26,25 @@ const (
 	alertWaiting = "!" // 허락이나 대답을 기다리거나 오류로 멈췄다. 그 칸에 키를 입력하면 사라진다.
 )
 
+// fullNotice는 탭을 더 만들 수 없을 때 나온다.
+var fullNotice = fmt.Sprintf("탭은 %d개까지 만들 수 있어요. 쓰지 않는 탭을 닫아 주세요.", maxTabs)
+
+// zoomedNotice는 크게 보는 동안 두 칸의 배치를 바꾸려고 하면 나온다.
+const zoomedNotice = "한 칸만 크게 보는 중이에요. Ctrl+B 떼고 Z로 되돌린 다음 바꾸세요."
+
 // tab은 한 화면에 함께 보이는 칸들이다. 어디에 어떤 칸이 있는지만 알고, 그리는 일은 app의 frame이 한다.
 type tab struct {
 	panes   []*pane.Pane // 한 개나 두 개
 	focus   int          // 키 입력을 받는 칸
 	stacked bool         // 두 칸을 위아래로 놓는다. 아니면 좌우로 놓는다.
 	ratio   float64      // 두 칸일 때 첫 칸의 몫. 0과 1 사이
+	zoomed  bool         // 선택된 칸만 창 전체에 크게 본다. 다른 칸은 가려진 채로 계속 돈다.
 }
 
 func (t *tab) focused() *pane.Pane { return t.panes[t.focus] }
+
+// shows는 이 탭을 볼 때 칸이 화면에 보이는지 알려 준다. 크게 보는 동안에는 선택된 칸만 보인다.
+func (t *tab) shows(p *pane.Pane) bool { return !t.zoomed || t.focused() == p }
 
 // alert는 이 탭에 붙일 표시다. 기다리는 칸이 있으면 그것을 먼저 알린다.
 func (t *tab) alert() (mark string) {
@@ -105,6 +115,11 @@ func (a *app) top() int {
 // layout은 모든 탭의 칸을 제자리에 놓는다. 가려진 탭도 맞춰 둬야, 옮겨 갔을 때 바로 볼 수 있다.
 func (a *app) layout() {
 	for _, t := range a.tabs {
+		if t.zoomed { // 가려진 칸은 그대로 뒀다가, 다시 보일 때 맞춘다.
+			b := places(1, false, 0, a.cols, a.rows-a.top())[0]
+			t.focused().Place(b.x, a.top()+b.y, b.width, b.height)
+			continue
+		}
 		for i, b := range places(len(t.panes), t.stacked, t.ratio, a.cols, a.rows-a.top()) {
 			t.panes[i].Place(b.x, a.top()+b.y, b.width, b.height)
 		}
@@ -144,9 +159,8 @@ func (a *app) folder() string {
 	return a.directory
 }
 
-// openTab은 맨 뒤에 새 탭을 만들고, 그 탭으로 옮겨 간다. 잠근 채로 부른다.
-func (a *app) openTab() error {
-	folder := a.folder()
+// openTab은 folder에서 시작하는 새 탭을 맨 뒤에 만들고, 그 탭으로 옮겨 간다. 잠근 채로 부른다.
+func (a *app) openTab(folder string) error {
 	p, err := pane.New(a.cols, a.rows-1-min(len(a.tabs), 1), folder, a.hooks)
 	if err != nil {
 		return err
@@ -167,10 +181,10 @@ func (a *app) addTab() {
 		return
 	}
 	if len(a.tabs) == maxTabs {
-		a.notice = fmt.Sprintf("탭은 %d개까지 만들 수 있어요. 쓰지 않는 탭을 닫아 주세요.", maxTabs)
+		a.notice = fullNotice
 		return
 	}
-	if err := a.openTab(); err != nil {
+	if err := a.openTab(a.folder()); err != nil {
 		a.notice = "새 탭을 만들지 못했어요: " + err.Error()
 	}
 }
@@ -192,8 +206,13 @@ func (a *app) selectTab(number int) {
 // activate는 t를 보여 준다. 끝난 답변은 이제 볼 수 있으니 표시를 지운다. 기다리는 표시는 답할 때까지 둔다.
 func (a *app) activate(t *tab) {
 	a.previous, a.active, a.drawn = a.active, t, nil
-	for _, p := range t.panes {
-		if p.Alert == alertDone {
+	a.see()
+}
+
+// see는 지금 보이는 칸에서 답변이 끝났다는 표시를 지운다.
+func (a *app) see() {
+	for _, p := range a.active.panes {
+		if p.Alert == alertDone && a.active.shows(p) {
 			p.Alert = ""
 		}
 	}
@@ -239,6 +258,8 @@ func (a *app) turn() {
 	case t == nil:
 	case len(t.panes) < 2:
 		a.notice = "칸이 하나뿐이에요. Ctrl+B 떼고 N으로 나눈 다음 바꾸세요."
+	case t.zoomed:
+		a.notice = zoomedNotice
 	case tooSmall(places(2, !t.stacked, 0.5, a.cols, a.rows-a.top())):
 		a.notice = "창이 작아서 바꿀 수 없어요. 창을 키워 주세요."
 	default:
@@ -247,13 +268,31 @@ func (a *app) turn() {
 	}
 }
 
+// zoom은 선택된 칸만 창 전체에 크게 보거나, 다시 두 칸을 함께 본다.
+func (a *app) zoom() {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	defer a.requestDraw()
+	t := a.active
+	if t == nil {
+		return
+	}
+	if len(t.panes) < 2 {
+		a.notice = "칸이 하나뿐이라 이미 가장 크게 보고 있어요."
+		return
+	}
+	t.zoomed = !t.zoomed
+	a.layout()
+	a.see()
+}
+
 // remove는 셸이 끝난 칸을 없앤다. 탭의 마지막 칸이면 탭도 없앤다.
 func (a *app) remove(p *pane.Pane) {
 	a.mu.Lock()
 	defer a.mu.Unlock()
 	t, _ := a.find(p.Key)
 	t.panes = slices.DeleteFunc(t.panes, func(other *pane.Pane) bool { return other == p })
-	t.focus = 0
+	t.focus, t.zoomed = 0, false
 	if len(t.panes) == 0 {
 		a.removeTab(t)
 	}
@@ -262,6 +301,7 @@ func (a *app) remove(p *pane.Pane) {
 		return
 	}
 	a.layout()
+	a.see()
 	a.requestDraw()
 }
 
@@ -289,6 +329,10 @@ func (a *app) moveFocus(step int) {
 	defer a.mu.Unlock()
 	if t := a.active; t != nil {
 		t.focus = min(max(t.focus+step, 0), len(t.panes)-1)
+		if t.zoomed { // 크게 보는 채로 다른 칸을 보여 준다
+			a.layout()
+			a.see()
+		}
 	}
 	a.requestDraw()
 }
@@ -303,6 +347,10 @@ func (a *app) enlarge(step int) {
 	t := a.active
 	if t == nil || len(t.panes) < 2 {
 		a.notice = "칸이 하나뿐이라 크기를 바꿀 수 없어요."
+		return
+	}
+	if t.zoomed {
+		a.notice = zoomedNotice
 		return
 	}
 	length, least := a.divided()
@@ -345,11 +393,15 @@ func (a *app) divide(first int) {
 func (a *app) equalize() {
 	a.mu.Lock()
 	defer a.mu.Unlock()
-	if a.active != nil {
+	defer a.requestDraw()
+	switch {
+	case a.active == nil:
+	case a.active.zoomed:
+		a.notice = zoomedNotice
+	default:
 		a.active.ratio = 0.5
+		a.layout()
 	}
-	a.layout()
-	a.requestDraw()
 }
 
 // ---- 탭 줄 ----

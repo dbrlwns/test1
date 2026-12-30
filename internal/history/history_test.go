@@ -257,6 +257,21 @@ func leftover(t *testing.T, dir, text string) (files []string) {
 	return files
 }
 
+func TestDirectoryOf(t *testing.T) {
+	h := open(t, t.TempDir())
+	for i, directory := range []string{"/work", "/work/inside"} { // 대화 도중에 Claude가 폴더를 옮겼다
+		if err := h.Ask(&Turn{Conversation: "talk", Prompt: string(rune('1' + i)), Directory: directory, AskedAt: time.Now()}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if got, err := h.DirectoryOf("talk"); err != nil || got != "/work" {
+		t.Errorf("대화를 시작한 폴더가 %q(오류 %v)", got, err)
+	}
+	if _, err := h.DirectoryOf("없는 대화"); err == nil {
+		t.Error("없는 대화면 오류를 돌려줘야 한다")
+	}
+}
+
 // 지운 내용은 목록뿐 아니라 파일 안에서도 사라져야 한다. 옛 구조에서 바꿀 때 남긴 사본에서도 마찬가지다.
 func TestDeleteLeavesNothing(t *testing.T) {
 	dir := oldFile(t, `INSERT INTO commands VALUES (8, 'old', '/a', 300, 0, 'OLD-PASSWORD');`)

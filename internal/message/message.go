@@ -41,6 +41,7 @@ const (
 	Answered              // 답변이 끝났다. Text가 답변이다.
 	Waiting               // 허락이나 고른 답을 기다린다
 	Failed                // 오류가 나서 답변을 멈췄다
+	Resumed               // 지난 대화를 이어서 켰다
 )
 
 // Claude는 칸에서 켠 Claude가 보내는 소식이다.

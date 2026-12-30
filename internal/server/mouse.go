@@ -120,13 +120,13 @@ func (k *keyboard) handle(m mouse) (later func()) {
 // under는 (x, y)에 있는 칸이 몇 번째인지 찾는다. 칸 아래의 안내 줄도 그 칸으로 본다. 없으면 -1이다.
 func (t *tab) under(x, y int) int {
 	return slices.IndexFunc(t.panes, func(p *pane.Pane) bool {
-		return p.X <= x && x < p.X+p.Screen.Width() && p.Y <= y && y <= p.Y+p.Screen.Height()
+		return t.shows(p) && p.X <= x && x < p.X+p.Screen.Width() && p.Y <= y && y <= p.Y+p.Screen.Height()
 	})
 }
 
 // onDivider는 (x, y)가 두 칸 사이의 구분선인지 알려 준다.
 func (t *tab) onDivider(x, y int) bool {
-	if len(t.panes) < 2 {
+	if len(t.panes) < 2 || t.zoomed {
 		return false
 	}
 	second := t.panes[1]
@@ -277,7 +277,7 @@ func (k *keyboard) roll(m mouse) (later func()) {
 
 // moveDivider는 구분선을 마우스가 있는 곳으로 옮긴다.
 func (a *app) moveDivider(m mouse) {
-	if len(a.active.panes) < 2 {
+	if len(a.active.panes) < 2 || a.active.zoomed {
 		return
 	}
 	first := m.x

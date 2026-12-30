@@ -34,11 +34,17 @@ type Pane struct {
 	Alert  string             // 이 칸의 Claude에게 생긴 일. 탭 줄에 붙일 표시고, 없으면 비어 있다.
 	// Session은 이 칸의 기록에 적는 세션 번호다. 저장한 쪽이 채우고, 아직 저장하지 못했으면 0이다.
 	Session int64
+	// Offered는 되살린 칸의 프롬프트에 적어 뒀지만 아직 이어 가지 않은 대화의 번호다. 다른 명령을 실행하면 비운다.
+	Offered string
 	Scroll  *Scroll // 위로 올려 보는 화면. 올려 보지 않으면 nil
 
 	shell    *exec.Cmd
 	terminal *os.File  // 가짜 터미널(PTY)
 	recorder *recorder // 명령 기록 담당. zsh가 아니면 nil
+	prepared string    // 셸이 입력을 받을 수 있게 되면 프롬프트에 적어 둘 명령
+
+	conversation string           // 이 칸의 Claude와 나누는 대화의 번호
+	talking      *history.Command // 그 Claude를 켠 명령. 이 명령이 끝나면 대화도 끝난 것이다
 }
 
 // Hooks는 셸이 하는 일을 이 프로그램에 알리게 하는 파일들이다.
@@ -98,6 +104,9 @@ func (p *Pane) Update(output []byte) (unsaved []*history.Command) {
 	if p.recorder != nil {
 		unsaved, p.recorder.unsaved = p.recorder.unsaved, nil
 	}
+	if p.Running() || len(unsaved) > 0 {
+		p.Offered = ""
+	}
 	return unsaved
 }
 
@@ -121,6 +130,41 @@ func (p *Pane) Command() string {
 		return ""
 	}
 	return p.recorder.running.Text
+}
+
+// AtPrompt는 zsh가 명령을 입력받으려고 기다리는지 알려 준다. 기록하지 않는 셸이면 알 수 없어서 늘 false다.
+func (p *Pane) AtPrompt() bool {
+	// zsh는 입력을 기다리는 동안에만 bracketed paste를 켠다. 빈칸으로 시작해 기록하지 않는 vim도 켤 수 있어서 화면도 본다.
+	return p.Records() && !p.Running() && p.Modes[ansi.ModeBracketedPaste] && !p.Screen.IsAltScreen()
+}
+
+// Prepare는 프롬프트에 적어 둘 명령을 정한다. 실행은 사용자가 Enter를 눌러서 한다.
+func (p *Pane) Prepare(command string) { p.prepared = command }
+
+// Prepared는 적어 둘 명령이 있고 셸이 받을 준비가 됐으면, 셸에 보낼 글자를 한 번만 돌려준다.
+// 붙여넣기로 보내므로, 여러 줄이어도 줄마다 실행되지 않는다.
+func (p *Pane) Prepared() (keys []byte) {
+	if p.prepared == "" || !p.AtPrompt() {
+		return nil
+	}
+	keys = []byte(ansi.BracketedPasteStart + p.prepared + ansi.BracketedPasteEnd)
+	p.prepared = ""
+	return keys
+}
+
+// Talk는 이 칸의 Claude가 어떤 대화를 나누는지 적어 둔다. 시크릿 모드에서는 적지 않는다.
+func (p *Pane) Talk(conversation string) {
+	if p.Running() && !p.Private() {
+		p.conversation, p.talking = conversation, p.recorder.running
+	}
+}
+
+// Conversation은 이 칸에 켜져 있는 Claude의 대화 번호다. Claude가 꺼졌거나 알 수 없으면 비어 있다.
+func (p *Pane) Conversation() string {
+	if !p.Running() || p.talking != p.recorder.running {
+		return ""
+	}
+	return p.conversation
 }
 
 // Private은 이 칸이 시크릿 모드인지 알려 준다.
@@ -194,8 +238,7 @@ func (p *Pane) Place(x, y, width, height int) {
 // 줄 수만큼 올라가서 다시 그리는데, 그 전에 화면 표가 긴 프롬프트를 여러 줄로 나누면 조각이 남는다.
 func (p *Pane) erasePrompt() {
 	screen := p.Screen
-	waiting := p.Modes[ansi.ModeBracketedPaste] // zsh는 입력을 기다리는 동안에만 켠다
-	if !p.Records() || p.Running() || !waiting || screen.IsAltScreen() {
+	if !p.AtPrompt() {
 		return
 	}
 	cursor := screen.CursorPosition().Y

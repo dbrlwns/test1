@@ -411,6 +411,12 @@ func (h *History) Bytes() (size int64) {
 	return size
 }
 
+// DirectoryOf는 Claude를 켠 폴더다. 대화 도중에 Claude가 폴더를 옮길 수 있어서, 남아 있는 첫 질문의 폴더를 본다.
+func (h *History) DirectoryOf(conversation string) (directory string, err error) {
+	err = h.db.QueryRow(`SELECT directory FROM turns WHERE conversation_id = ? ORDER BY id LIMIT 1`, conversation).Scan(&directory)
+	return directory, err
+}
+
 func (h *History) Output(id int64) (output string, err error) {
 	err = h.db.QueryRow(`SELECT output FROM commands WHERE id = ?`, id).Scan(&output)
 	return output, err

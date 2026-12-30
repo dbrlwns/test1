@@ -704,7 +704,8 @@ func TestDeleteInSearch(t *testing.T) {
 
 // 안내가 너비 80글자인 창에서 잘리면 안 된다. 맨 앞에 빈칸이 하나 붙는다.
 func TestGuidesFit(t *testing.T) {
-	for _, guide := range []string{commandGuide, resizeGuide, scrollGuide, selectGuide, rollGuide, dragGuide, fullScreenGuide, secretGuide, greeting, unavailableGreeting} {
+	for _, guide := range []string{commandGuide, resizeGuide, scrollGuide, selectGuide, rollGuide, dragGuide, fullScreenGuide, secretGuide, greeting, unavailableGreeting,
+		restoredGreeting, resumeGreeting, zoomedNotice, fullNotice} {
 		if width := ansi.StringWidth(guide) + 1; width > 80 {
 			t.Errorf("너비 %d: %s", width, guide)
 		}

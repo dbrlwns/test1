@@ -105,6 +105,8 @@ cd level0 && go test -run 'TestSplit/세_칸' ./16_testing
 - 명령이 실행 중이면 닫기 전에 묻는다. `recorder.running`으로 알기 때문에, 기록하지 않는 명령은 묻지 못한다. 물어본 칸은 `keyboard.asked`에 두고 다른 키를 누르면 지운다. 참/거짓이 아니라 칸을 적어 두는 것은, 그사이 그 칸이 저절로 닫혔을 때 다른 칸을 묻지 않고 닫지 않기 위해서다.
 - 두 칸의 크기는 `tab.ratio`(첫 칸의 비율)로 `split`이 정한다. `enlarge`는 `split`의 계산을 거꾸로 해서 비율을 적는다. 그래야 창 크기를 되돌렸을 때 똑같이 돌아온다.
 - 크기 조절 중이라는 상태(`keyboard.resizing`)도 Ctrl+B처럼 창마다 둔다. 조절과 상관없는 키는 버리지 않고 셸로 보낸다.
+- 크게 보기(`tab.zoomed`)에서는 `layout`이 선택된 칸만 맞추고 가려진 칸은 옛 자리에 둔다. 칸을 그리거나 마우스 자리를 찾을 때는 `tab.shows`를 먼저 확인한다. 보고 있는 탭이라도 가려진 칸이 있을 수 있어서, Claude 표시도 `shows`로 판단한다.
+- 셸에 명령을 대신 적을 때는 `Pane.Prepare`를 쓴다. zsh가 입력을 받을 준비가 되면(`AtPrompt`) `watch`가 bracketed paste로 보낸다. 실행은 늘 사용자가 Enter로 한다. `watch` 안에서 바로 `Write`하면 셸의 출력을 읽을 고루틴이 없어 서로 멈출 수 있으므로 따로 보낸다. 셸에 적는 대화 번호는 `resumeCommand`로 모양을 확인한다.
 - `notice`에 넣은 말은 다음 키 입력이나 창 크기 변경 전까지 맨 아랫줄 전체에 보인다. Ctrl+B를 누르면 `typed`가 여기에 `commandGuide`를 넣어 다음에 누를 키를 알려 준다.
 - 올려 보기(`Pane.Scroll`)는 시작한 순간의 글을 베껴 둔 것이다. cvt의 `SetScrollOffset`은 맨 아래에 있을 때 새 출력에 글이 밀려서 쓰지 않는다. 칸마다 따로 있어서, 올려 둔 채로 옆 칸에서 일할 수 있다. 크기가 바뀌면 `Place`가 끝낸다.
 - 화면 전체를 쓰는 프로그램(Claude, vim)의 칸에는 지나간 줄이 없다. Claude는 PageUp을 받아 스스로 올린다.
@@ -127,11 +129,14 @@ cd level0 && go test -run 'TestSplit/세_칸' ./16_testing
 
 메인 프로젝트에만 있는 것:
 
+- 배치는 `layout.json`에 적는다(`layout.go`). `serve`가 바뀐 지 2초 뒤에 적고, 모든 칸이 닫히면 지운다. 신호를 받고 끝날 때는 새로 적지 않고 남긴다. 컴퓨터를 끌 때 Claude가 먼저 꺼져서 대화 번호가 빠질 수 있기 때문이다. 시크릿 모드인 칸의 폴더와 대화는 적지 않는다.
+- 칸의 대화 번호(`Pane.Conversation`)는 Claude를 켠 명령이 실행 중일 때만 있다. 되살린 뒤 아직 잇지 않은 번호는 `Pane.Offered`에 따로 둔다. 이것이 없으면 두 번 연달아 꺼졌을 때 대화를 잃는다.
+- 대화를 이을 폴더는 `DirectoryOf`가 첫 질문에서 찾는다. Claude는 다른 폴더에서도 대화를 이어 주지만(2.1.358의 `-p`로 확인), 그러면 엉뚱한 폴더에서 일하게 된다. 대화 도중에 폴더를 옮길 수 있어서 마지막 질문의 폴더는 쓰지 않는다.
 - 세션은 칸 하나가 열려서 닫힐 때까지다. `watch`가 만들고 닫는다. 마지막 칸을 빼면 서버가 끝나므로, 저장은 `remove`보다 먼저 한다.
 - 명령은 시작할 때와 끝날 때 두 번 저장한다. `Update`가 같은 `*history.Command`를 두 번 돌려주고, `Save`는 `ID`가 0이면 넣고 아니면 고친다. 잠금을 푼 채 저장하므로 그 내용은 `watch` 고루틴만 만진다. 그래서 `Hangup`과 `SetPrivate`은 명령을 고치지 않고 `recorder.keep`으로 출력만 떼어 둔다.
 - `exit_code`가 NULL이면 끝을 보지 못한 명령이다. `ended_at`까지 NULL이면 실행 중이고, 있으면 중단된 것이다. 옛 기록은 끝났어도 `ended_at`이 NULL이다.
 - Claude와 나눈 대화는 Claude Code의 훅(`UserPromptSubmit`, `Stop`)으로 받는다. Claude가 별도 화면을 써서 화면 표에서는 꺼낼 수 없다. `hooks.zsh`의 `claude` 함수가 `--settings`로 훅을 더한다. `--settings`는 마지막 것만 적용되므로, 사용자가 직접 넘기면 더하지 않는다.
-- 훅 `PermissionRequest`와 `StopFailure`는 저장하지 않고 `Pane.Alert`만 바꾼다. 사용자가 허락했는지는 알려 주는 훅이 없어서, 그 칸에 키를 입력하면(`send`) 표시를 지운다. "답하는 중"은 표시하지 않는다. 도구를 쓸 때마다 훅을 부르지 않으면 언제 끝났는지 놓칠 수 있다.
+- 훅 `SessionStart`는 `--resume`으로 켰을 때만 받고, 대화 번호를 알아 두는 데만 쓴다. 훅 `PermissionRequest`와 `StopFailure`는 저장하지 않고 `Pane.Alert`만 바꾼다. 사용자가 허락했는지는 알려 주는 훅이 없어서, 그 칸에 키를 입력하면(`send`) 표시를 지운다. "답하는 중"은 표시하지 않는다. 도구를 쓸 때마다 훅을 부르지 않으면 언제 끝났는지 놓칠 수 있다.
 - 훅은 실행 파일의 사본(`exgo-hook`)을 부른다. `go run`의 파일은 사라질 수 있고, 서버와 같은 코드여야 하기 때문이다. 훅은 아무것도 출력하지 않고 늘 성공으로 끝나야 한다. `UserPromptSubmit`의 출력은 Claude의 대화에 들어가고, 실패하면 질문이 막힐 수 있다.
 - `internal/server`와 `internal/claude`의 테스트는 `TestMain`이 `hook`을 받아 자기 자신을 훅으로 쓴다. `Install`을 부르는 테스트를 다른 패키지에 만들면 거기에도 `TestMain`이 있어야 한다.
 - 답변을 중단하면 아무 훅도 오지 않는다. 그래서 `answered_at`이 NULL이면 답하는 중인지 중단됐는지 알 수 없다.
