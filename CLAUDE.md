@@ -193,6 +193,8 @@ CGO_ENABLED=0 GOOS=windows go vet ./...
 - 가짜 터미널(ConPTY)은 셸이 끝나도 닫지 않으면 `Read`가 끝나지 않는다. 닫을 때는 남은 출력을 누가 읽을 때까지 멈출 수 있어서, `closeConsole`은 잠금을 푼 뒤에 닫는다.
 - Wails 3.2.0의 윈도우판은 `/ [ ] = - ,`와 Enter가 든 메뉴 단축키를 알아듣지 못한다(누른 키를 `oem_2`, `return`으로 부른다). 그래서 메뉴를 만들지 않고 `keys.js`가 단축키를 받는다. 화면의 글은 맥의 단축키로 쓰고 `label`로 바꾼다.
 - 윈도우의 웹 화면은 크로미움이라 `hangul.js`를 쓰지 않는다.
+- 서버를 띄울 때 `CREATE_NEW_PROCESS_GROUP`을 쓰지 않는다. Ctrl+C를 무시하는 설정이 셸이 켠 프로그램까지 내려간다.
+- Ctrl+V는 `terminal.js`의 `shortcut`이 웹 화면의 붙여넣기에 맡긴다. xterm.js가 받으면 `^V`를 보내고 붙여넣기를 막는다.
 
 ### 서버와 클라이언트 (메인 프로젝트, level4)
 

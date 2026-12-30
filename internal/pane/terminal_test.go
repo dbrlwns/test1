@@ -63,8 +63,8 @@ func TestTerminal(t *testing.T) {
 	} else if _, err := os.Stat(folder); err != nil {
 		t.Error(err)
 	}
-	p.Write([]byte("echo $((40+2))\r")) // sh와 PowerShell이 모두 계산한다
-	saw("42")
+	p.Write([]byte("echo x$((40+2))y\r")) // sh와 PowerShell이 모두 계산한다
+	saw("x42y")                           // 42만 찾으면 프롬프트에 보이는 임시 폴더의 번호와 헷갈릴 수 있다
 	p.terminal.resize(100, 30)
 	p.Write([]byte("exit\r"))
 	waitClosed(t, done)

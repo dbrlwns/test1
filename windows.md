@@ -51,14 +51,27 @@ GOOS=windows GOARCH=amd64 go build -tags production -trimpath -ldflags "-s -w -H
 - [ ] 창이 뜨고 PowerShell 프롬프트가 보인다
 - [ ] 명령을 실행하면 출력이 나오고, `exit`를 입력하면 칸이 닫힌다
 - [ ] 창 크기를 바꾸거나 구분선을 끌어도 글자가 겹치거나 사라지지 않는다
-- [ ] 단축키 안내(Ctrl+Shift+/)에 적힌 단축키가 모두 된다. Ctrl+C는 명령을 멈춘다
+- [ ] 단축키 안내(Ctrl+Shift+/)에 적힌 단축키가 모두 된다
+- [ ] `ping -t localhost`를 켜고 Ctrl+C를 누르면 멈춘다
 - [ ] 한글을 치면 낱자로 흩어지지 않고, 빨리 쳐도 빠지거나 두 번 들어가지 않는다
 - [ ] 글자를 끌면 복사되고, Ctrl+V와 Ctrl+Shift+V로 붙여 넣을 수 있다
 - [ ] 창을 닫았다 다시 켜면 하던 셸이 그대로 있다
+- [ ] 탭을 둘 열고 컴퓨터를 다시 시작한 다음 앱을 켜면 탭이 돌아온다. 윈도우가 셸을 서버보다 먼저 끝내면, 서버가 사용자가 다 닫은 줄 알고 `layout.json`을 지울 수 있다
+- [ ] 윈도우 사용자 이름이 한글이어도 켜진다. 접속 통로(`server.sock`)의 경로에 이름이 들어간다
 - [ ] Claude Code를 켜서 질문하고 답을 받을 수 있다
 - [ ] 화면 배율이 125%나 150%여도 글자가 흐리지 않다
 
-안 되는 것이 있으면 `%LocalAppData%\exgo\server.log`를 보세요. 창을 닫아도 서버는 옛 코드로 계속 돌아요. 고친 뒤에는 칸을 모두 `exit`로 닫고 다시 켜세요. 그래도 남아 있으면 작업 관리자에서 `exGo.exe`를 끝내세요.
+창이 아예 뜨지 않으면 이유도 보이지 않아요. 콘솔이 딸린 것을 만들어 켜면 오류가 나와요.
+
+```powershell
+go build -tags production -o desktop\build\exGo-debug.exe .\desktop
+```
+
+```powershell
+.\desktop\build\exGo-debug.exe
+```
+
+그 밖에 안 되는 것이 있으면 `%LocalAppData%\exgo\server.log`를 보세요. 창을 닫아도 서버는 옛 코드로 계속 돌아요. 고친 뒤에는 칸을 모두 `exit`로 닫고 다시 켜세요. 그래도 남아 있으면 작업 관리자에서 `exGo.exe`를 끝내세요.
 
 ## 아직 안 되는 것
 

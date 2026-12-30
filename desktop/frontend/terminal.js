@@ -5,7 +5,7 @@ import { Unicode11Addon } from "./xterm/addon-unicode11.mjs";
 import { WebLinksAddon } from "./xterm/addon-web-links.mjs";
 import { send } from "./bridge.js";
 import { Hangul } from "./hangul.js";
-import { windows } from "./keys.js";
+import { pressed, windows } from "./keys.js";
 import { look } from "./look.js";
 
 // 크기를 바꾸는 간격. 구분선을 끄는 동안 셸이 프롬프트를 다시 그릴 틈을 준다.
@@ -84,8 +84,10 @@ export class Pane {
     screen.addEventListener("focusout", () => hangul.finish(), true);
   }
 
-  // shortcut은 셸에 다르게 보낼 키를 처리한다. Shift+Enter는 Claude에서 줄을 바꾸는 키다.
+  // shortcut은 xterm.js에 맡기지 않을 키를 처리한다. Shift+Enter는 Claude에서 줄을 바꾸는 키다.
   shortcut(event) {
+    // xterm.js는 Ctrl+V를 ^V로 바꿔 보내고 붙여넣기를 막는다. 넘기지 않으면 웹 화면이 붙여 넣는다.
+    if (windows && pressed(event) === "Ctrl+V") return true;
     if (event.key !== "Enter" || !event.shiftKey || event.metaKey || event.ctrlKey || event.altKey) return false;
     event.preventDefault();
     this.terminal.input("\x1b\r");

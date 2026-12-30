@@ -154,7 +154,7 @@ func (b *bridge) tell(kind string, content any) {
 	b.window.ExecJS(fmt.Sprintf("window.exgo.receive(%q, %s)", kind, text))
 }
 
-// notify는 앱을 보고 있지 않을 때 Claude의 소식을 맥의 알림으로 보여 준다.
+// notify는 앱을 보고 있지 않을 때 Claude의 소식을 컴퓨터의 알림으로 보여 준다.
 func (b *bridge) notify(news []message.News) {
 	if b.notifier == nil || b.window.IsFocused() {
 		return
@@ -169,7 +169,7 @@ func (b *bridge) notify(news []message.News) {
 	}
 }
 
-// askToNotify는 알림을 보내도 되는지 맥에 묻고, 알림을 누르면 그 칸을 보여 주게 한다.
+// askToNotify는 알림을 보내도 되는지 컴퓨터에 묻고, 알림을 누르면 그 칸을 보여 주게 한다.
 func (b *bridge) askToNotify() {
 	if b.notifier == nil {
 		return

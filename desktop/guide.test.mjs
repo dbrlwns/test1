@@ -40,6 +40,7 @@ test("누른 키의 자리로 할 일을 찾는다", () => {
     ["newTab", "tab3", "guide", "zoom", "bigger", "turn"],
   );
   assert.deepEqual([press("KeyC", "ctrl"), press("KeyD", "ctrl"), press("KeyT"), press("Enter", "shift"), press("ControlLeft", "ctrl")], ["", "", "", "", ""]);
+  assert.equal(commandOf({}), ""); // 글꼴 목록에서 고를 때 오는 신호에는 code가 없다
 });
 
 test("글에 적힌 맥의 단축키를 빠짐없이 바꾼다", () => {

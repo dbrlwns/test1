@@ -32,7 +32,8 @@ const names = { Equal: "=", Minus: "-", Comma: ",", Slash: "/", BracketLeft: "["
 
 // pressed는 누른 키를 표에 적은 모양으로 바꾼다. 한글 입력 상태에서도 되도록 글자가 아니라 키의 자리(code)를 본다.
 export function pressed(event) {
-  const key = names[event.code] ?? event.code.replace(/^(Key|Digit)/, "");
+  const code = event.code ?? ""; // 글꼴 목록에서 고르면 크로미움이 code 없는 신호를 보낸다
+  const key = names[code] ?? code.replace(/^(Key|Digit)/, "");
   return [event.ctrlKey && "Ctrl", event.altKey && "Alt", event.shiftKey && "Shift", event.metaKey && "Win", key].filter(Boolean).join("+");
 }
 

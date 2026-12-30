@@ -301,6 +301,8 @@ func (a *app) toggleSecret() {
 	}
 	p.SetPrivate(!p.Private())
 	switch {
+	case a.unavailable == errNotYet:
+		a.notice = errNotYet.Error()
 	case !p.Records():
 		a.notice = "이 칸은 zsh가 아니라서 원래 기록하지 않아요."
 	case p.Private():
