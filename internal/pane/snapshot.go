@@ -3,6 +3,7 @@ package pane
 import (
 	"bytes"
 	"fmt"
+	"strings"
 	"unicode/utf8"
 
 	"github.com/charmbracelet/x/ansi"
@@ -18,8 +19,13 @@ func (p *Pane) Snapshot() []byte {
 	}
 	rows := p.rows()
 	for i, r := range rows {
-		out.WriteString(r.styled + ansi.ResetStyle)
-		if i < len(rows)-1 && !r.joined { // 이어진 줄은 터미널이 스스로 넘기게 둬야, 너비를 바꿀 때 한 줄로 다시 이어진다
+		if r.joined { // 이어진 줄은 터미널이 스스로 넘기게 둬야, 너비를 바꿀 때 한 줄로 다시 이어진다
+			out.WriteString(r.styled + ansi.ResetStyle)
+			continue
+		}
+		// 줄 끝의 빈칸은 뺀다. xterm.js는 받은 빈칸도 글자로 여겨서, 칸이 좁아지면 넘친 빈칸을 다음 줄로 보낸다.
+		out.WriteString(strings.TrimRight(r.styled, " ") + ansi.ResetStyle)
+		if i < len(rows)-1 {
 			out.WriteString("\r\n")
 		}
 	}

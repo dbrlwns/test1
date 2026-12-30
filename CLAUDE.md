@@ -164,7 +164,7 @@ node --test desktop/*.test.mjs
 
 - 앱이 접속하면 `app.desktop`이 참이 되고, `serve`가 `frame` 대신 `update`를 보낸다. `update`는 바뀐 것만 담는다. 탭과 칸을 바꾸는 코드는 터미널 판과 같은 함수(`addPane`, `closePane` 등)를 쓴다. 앱만을 위해 따로 만들지 않는다.
 - 이때 칸의 크기는 앱이 `size`로 정한다. `layout`은 아무것도 하지 않는다. 터미널 창이 접속하면 `join`이 `layout`을 불러 되돌린다.
-- 셸의 출력은 `feed`에 모았다가 앱이 `ready`로 답하면 보낸다. `feedLimit`를 넘거나, 처음 접속했거나, 별도 화면에서 돌아왔으면 `Pane.Snapshot`으로 통째로 보낸다. 출력은 신호나 글자의 가운데에서 끊겨 오므로, `Snapshot` 뒤에 `Unfinished`를 붙여야 이어진다.
+- 셸의 출력은 `feed`에 모았다가 앱이 `ready`로 답하면 보낸다. `feedLimit`를 넘거나, 처음 접속했거나, 별도 화면에서 돌아왔으면 `Pane.Snapshot`으로 통째로 보낸다. 출력은 신호나 글자의 가운데에서 끊겨 오므로, `Snapshot` 뒤에 `Unfinished`를 붙여야 이어진다. `Snapshot`은 줄 끝의 빈칸을 뺀다. xterm.js는 받은 빈칸도 글자로 여겨서, 칸이 좁아질 때 빈 줄을 만든다.
 - 터미널에 대한 질문(DA, DSR, OSC 10 등)에는 서버의 cvt가 답한다. xterm.js까지 답하면 셸에 이상한 글자가 두 번 들어가서 `leaveAnswersToServer`로 막아 뒀다.
 - Wails는 화면이 보낸 메시지의 순서를 지키지 않는다(메시지마다 고루틴 하나). `bridge.js`가 번호를 붙이고 `bridge.hear`가 번호대로 처리한다.
 - gob은 빈 목록을 보내지 않아서, 앱에는 `null`로 온다.

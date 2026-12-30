@@ -63,3 +63,22 @@ func TestSnapshot(t *testing.T) {
 		})
 	}
 }
+
+// 줄 끝의 빈칸까지 보내면 xterm.js가 글자로 여겨서, 칸이 좁아질 때 넘친 빈칸이 빈 줄이 된다. 색이 있는 빈칸은 보여야 한다.
+func TestSnapshotLeavesOutBlanks(t *testing.T) {
+	p := watched(20, 4)
+	p.Screen.Write([]byte("% ls\r\n\x1b[44m파랑  \x1b[0m\r\n" + strings.Repeat("가", 11)))
+	lines := strings.Split(string(p.Snapshot()), "\r\n")
+	if len(lines) != 3 {
+		t.Fatalf("줄이 %d개, 기대한 값 3개: %q", len(lines), lines)
+	}
+	if got := strings.TrimSuffix(lines[0], ansi.ResetStyle); got != "% ls" {
+		t.Errorf("첫 줄이 %q, 기대한 값 %q", got, "% ls")
+	}
+	if !strings.Contains(lines[1], "파랑  \x1b[") {
+		t.Errorf("색이 있는 빈칸이 빠졌다: %q", lines[1])
+	}
+	if !strings.Contains(ansi.Strip(lines[2]), strings.Repeat("가", 11)) {
+		t.Errorf("이어진 줄이 나뉘었다: %q", lines[2])
+	}
+}
