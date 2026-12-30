@@ -37,7 +37,7 @@ func Run() error {
 	if err != nil {
 		return err
 	}
-	conn, err := connect(dir, cols, rows)
+	conn, err := Connect(dir, cols, rows)
 	if err != nil {
 		return err
 	}
@@ -51,8 +51,8 @@ func Run() error {
 	return nil
 }
 
-// connect는 서버에 접속한다. 돌고 있는 서버가 없으면 새로 띄운다.
-func connect(dir string, cols, rows int) (net.Conn, error) {
+// Connect는 서버에 접속한다. 돌고 있는 서버가 없으면 새로 띄운다.
+func Connect(dir string, cols, rows int) (net.Conn, error) {
 	if conn, err := net.Dial("unix", message.SocketPath(dir)); err == nil {
 		return conn, nil
 	}

@@ -44,8 +44,14 @@ type row struct {
 
 // StartScroll은 올려 보기를 시작한다. 아직 맨 아래에 있다.
 func (p *Pane) StartScroll() {
+	s := &Scroll{rows: p.rows(), width: p.Screen.Width(), height: p.Screen.Height(), from: -1}
+	s.top = len(s.rows) - s.height
+	p.Scroll = s
+}
+
+// rows는 지나간 줄부터 지금 화면의 맨 아랫줄까지 베낀다.
+func (p *Pane) rows() (rows []row) {
 	screen := p.Screen
-	s := &Scroll{width: screen.Width(), height: screen.Height(), from: -1}
 	first := 0
 	if !screen.IsAltScreen() { // 화면 전체를 쓰는 프로그램에는 지나간 줄이 없다
 		first = -screen.ScrollbackLen()
@@ -62,10 +68,9 @@ func (p *Pane) StartScroll() {
 		if y < screen.Height()-1 { // 이어진 줄이면 화면 표가 줄바꿈 없이 붙여서 돌려준다
 			r.joined = !strings.Contains(screen.Text(image.Pt(last, y), image.Pt(0, y+1)), "\n")
 		}
-		s.rows = append(s.rows, r)
+		rows = append(rows, r)
 	}
-	s.top = len(s.rows) - s.height
-	p.Scroll = s
+	return rows
 }
 
 // Roll은 화면을 step줄만큼 굴린다. 음수면 위로 간다.

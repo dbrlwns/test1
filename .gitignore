@@ -3,3 +3,4 @@
 
 # macOS Finder가 만드는 파일
 .DS_Store
+/desktop/build/

@@ -7,6 +7,7 @@ Go를 배우며 만드는 다중 터미널이다. 루트의 `main.go`와 `intern
 | 폴더 | 내용 |
 |---|---|
 | 루트 | 메인 프로젝트. `level4`의 코드를 역할별 폴더로 나눈 데서 시작했다 |
+| `desktop` | 메인 프로젝트의 맥 앱(Wails v3, xterm.js). 같은 모듈이고 `internal`을 함께 쓴다 |
 | `level0` | Go 문법과 활용 25장. 장마다 폴더 하나에 설명과 실행 예제 |
 | `level1` | 셸 하나를 PTY에 띄우고 진짜 터미널과 잇기 |
 | `level2` | 화면을 둘로 나누고 칸 이동 |
@@ -45,6 +46,12 @@ cd level0 && go test -race ./...
 cd level0 && go test -run 'TestSplit/세_칸' ./16_testing
 ```
 
+맥 앱은 `./desktop/build.sh`가 `desktop/build/exGo.app`으로 묶는다. Wails CLI와 Xcode는 필요 없다. 한글 입력의 테스트는 따로 있다.
+
+```bash
+node --test desktop/hangul.test.mjs
+```
+
 - 메인 프로젝트, `level0`(22장), `level3`, `level4`는 `go-sqlite3` 때문에 cgo와 C 컴파일러가 필요하고, 첫 빌드가 느리다.
 
 ### 직접 실행해 확인할 때 (메인 프로젝트, level1~4)
@@ -79,6 +86,8 @@ cd level0 && go test -run 'TestSplit/세_칸' ./16_testing
 ## 구조
 
 이름은 메인 프로젝트를 기준으로 적었다. `level2`~`level4`에도 같은 구조가 있고, 거기서는 모두 `package main` 하나에 소문자 이름으로 들어 있다.
+
+`desktop`은 터미널 판의 `main.go`처럼 `client`(접속), `server`, `claude`, `message`를 쓴다. 서버와 훅은 실행 파일 자신을 다시 부르는 것이라, `desktop/main.go`도 `server`와 `hook` 인자를 받아야 한다.
 
 `internal`의 폴더는 한 방향으로만 기댄다. `client`와 `claude`는 `message`만, `server`는 `pane`과 `history`와 `claude`와 `message`를, `pane`은 `history`와 `message`를 쓴다. `message`에는 화면 담당과 서버가 함께 알아야 하는 것(주고받는 내용, 기록 폴더와 소켓의 위치, 둘이 같이 쓰는 상수)만 둔다.
 
@@ -151,6 +160,20 @@ cd level0 && go test -run 'TestSplit/세_칸' ./16_testing
 - 테스트에서 크기를 쉴 새 없이 바꿀 때는 zsh를 쓴다. macOS의 `/bin/sh`(bash 3.2)는 크기 변경 신호를 처리하다가 가끔 죽는다(신호 처리 중에 malloc을 다시 부르는 bash의 버그. exGo 없이도 160번 중 4번). 1초에 60번 정도로는 400번 시험해도 생기지 않았다.
 - `CloseLeftovers`는 열린 칸이 없을 때(서버가 켜질 때)만 부른다. 다른 때 부르면 실행 중인 명령까지 중단된 것으로 바뀐다.
 
+### 맥 앱 (메인 프로젝트)
+
+- 앱이 접속하면 `app.desktop`이 참이 되고, `serve`가 `frame` 대신 `update`를 보낸다. `update`는 바뀐 것만 담는다. 탭과 칸을 바꾸는 코드는 터미널 판과 같은 함수(`addPane`, `closePane` 등)를 쓴다. 앱만을 위해 따로 만들지 않는다.
+- 이때 칸의 크기는 앱이 `size`로 정한다. `layout`은 아무것도 하지 않는다. 터미널 창이 접속하면 `join`이 `layout`을 불러 되돌린다.
+- 셸의 출력은 `feed`에 모았다가 앱이 `ready`로 답하면 보낸다. `feedLimit`를 넘거나, 처음 접속했거나, 별도 화면에서 돌아왔으면 `Pane.Snapshot`으로 통째로 보낸다. 출력은 신호나 글자의 가운데에서 끊겨 오므로, `Snapshot` 뒤에 `Unfinished`를 붙여야 이어진다.
+- 터미널에 대한 질문(DA, DSR, OSC 10 등)에는 서버의 cvt가 답한다. xterm.js까지 답하면 셸에 이상한 글자가 두 번 들어가서 `leaveAnswersToServer`로 막아 뒀다.
+- Wails는 화면이 보낸 메시지의 순서를 지키지 않는다(메시지마다 고루틴 하나). `bridge.js`가 번호를 붙이고 `bridge.hear`가 번호대로 처리한다.
+- gob은 빈 목록을 보내지 않아서, 앱에는 `null`로 온다.
+- WebKit은 맥의 한글 입력기에서 composition 신호를 보내지 않고, 키를 눌렀다는 신호(229)보다 글자를 먼저 보낸다. `hangul.js`가 xterm.js보다 먼저 받아 처리한다. xterm.js를 새 판으로 바꿀 때는 https://github.com/xtermjs/xterm.js/issues/6284 가 고쳐졌는지 보고, 진짜 입력기로 다시 확인한다.
+- 제목 줄은 `MacTitleBarHidden`이어야 한다. `HiddenInset`은 맥의 도구 막대가 위쪽 클릭을 가져가 탭을 누를 수 없다.
+- 터미널 판의 단축키가 적힌 말(`notice` 등)은 `desktopKeys`가 앱의 단축키로 바꾼다. 안내 문구에 새 단축키를 쓰면 여기에도 더한다.
+- Finder에서 켜면 `TERM`, `LANG`이 없고 `PATH`도 짧다. `likeTerminal`이 `LANG`을 정하고 `message.LoginKey`를 켜서, 셸이 로그인 셸로 뜬다. 터미널 판에서는 로그인 셸로 띄우지 않는다.
+- 앱을 자동으로 확인할 때 뒤에서 보내는 클릭과 키는 진짜와 다르다. 제목 줄이 클릭을 가로채는 버그는 뒤에서 누르면 보이지 않았고, 한글은 뒤에서 치면 낱자로 끊긴다. 진짜 마우스와 입력기로 확인한다. `HOME`은 `open --env HOME=…`으로 바꾼다.
+
 ### 서버와 클라이언트 (메인 프로젝트, level4)
 
 - 실행 파일은 하나다. 클라이언트가 서버를 찾지 못하면 자기 자신을 `server <열> <행>`으로 다시 실행하고, `main.go`가 그것을 보고 서버로 돌린다. `Setsid`로 창에서 떼어 내고, `server.lock`의 `flock`으로 하나만 돌게 한다.
@@ -160,4 +183,4 @@ cd level0 && go test -run 'TestSplit/세_칸' ./16_testing
 
 ## 라이브러리
 
-화면 표는 `charm.land/cvt`를 쓴다. 비슷한 `github.com/charmbracelet/x/vt`는 지원이 중단되고 cvt로 옮겨 갔으니 되돌리지 않는다. cvt는 `SetScrollbackSize(0)`을 무시한다.
+화면 표는 `charm.land/cvt`를 쓴다. 비슷한 `github.com/charmbracelet/x/vt`는 지원이 중단되고 cvt로 옮겨 갔으니 되돌리지 않는다. cvt는 `SetScrollbackSize(0)`을 무시한다. cvt 1.1.0은 앞 글자를 반복하라는 신호(REP)에서 영어가 아닌 글자를 잊어서, `pane/repeat.go`가 미리 풀어 쓴다.

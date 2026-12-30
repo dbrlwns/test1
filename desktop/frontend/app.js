@@ -1,0 +1,187 @@
+// 창의 시작점. 서버가 알려 준 탭과 칸의 모습(state)대로 화면을 맞춘다. 탭과 칸을 만들고 없애는 일은 서버가 한다.
+import { listen, send } from "./bridge.js";
+import * as history from "./history.js";
+import { change, choice, onChange } from "./look.js";
+import { Pane } from "./terminal.js";
+
+const $ = (id) => document.getElementById(id);
+const panes = new Map(); // 칸의 열쇠 → Pane
+let state = { tabs: [], active: 0 };
+const active = () => state.tabs[state.active];
+const focused = () => active() && panes.get(active().panes[active().focus].key);
+
+listen({
+  update({ state: next, output, found, record }) {
+    if (next) render(next);
+    if (output) Promise.all(output.map((o) => panes.get(o.pane)?.draw(o))).then(() => send("ready"));
+    if (found) history.found(found);
+    if (record) history.read(record);
+  },
+  command(name) { commands[name] ? commands[name]() : send(name); },
+  show(pane) { send("focus", { pane }); },
+  goodbye(reason) {
+    $("reason").textContent = reason;
+    $("goodbye").hidden = false;
+    $("again").focus();
+  },
+});
+
+// commands는 메뉴(desktop/main.go의 menu)에서 고른 일 중에 서버에 바로 넘기지 않는 것이다.
+const commands = {
+  history: () => (history.isOpen() ? history.close() : history.open()),
+  settings: () => openSettings(),
+  bigger: () => change({ fontSize: choice.fontSize + 1 }),
+  smaller: () => change({ fontSize: choice.fontSize - 1 }),
+  normal: () => change({ fontSize: 13 }),
+  nextPane: () => step(+1),
+  previousPane: () => step(-1),
+  close: () => (history.isOpen() ? history.close() : send("close")), // 검색을 닫으려다 칸을 닫지 않게 한다
+};
+for (let i = 1; i <= 9; i++) commands[`tab${i}`] = () => send("tab", { number: i });
+
+function step(by) {
+  const tab = active();
+  if (tab?.panes.length > 1) send("focus", { pane: tab.panes[(tab.focus + by + tab.panes.length) % tab.panes.length].key });
+}
+
+// ---- 탭과 칸 ----
+
+function render(next) {
+  state = next;
+  $("tabs").replaceChildren(...state.tabs.map(tabButton));
+  const before = document.activeElement;
+
+  const alive = new Set(state.tabs.flatMap((tab) => tab.panes.map((p) => p.key)));
+  for (const [key, pane] of panes) if (!alive.has(key)) { pane.close(); panes.delete(key); }
+
+  const used = new Set();
+  state.tabs.forEach((tab, i) => {
+    // 첫 칸이 닫히면 남은 칸이 첫 칸이 된다. 그 칸이 있던 요소를 이어서 쓴다.
+    const old = tab.panes.map((p) => panes.get(p.key)?.element.parentElement).find(Boolean);
+    const box = old ?? $("stage").appendChild(Object.assign(document.createElement("div"), { className: "panes" }));
+    used.add(box);
+    arrange(box, tab, i === state.active);
+  });
+  for (const box of [...$("stage").children]) if (!used.has(box)) box.remove();
+
+  $("notice").textContent = state.notice || (state.problem && `기록을 저장하지 못하고 있어요. 이유: ${state.problem}`);
+  $("notice").hidden = !$("notice").textContent;
+  if (!history.isOpen() && $("settings").hidden && $("goodbye").hidden && !(before instanceof HTMLInputElement)) focused()?.terminal.focus();
+}
+
+function arrange(box, tab, visible) {
+  box.classList.toggle("active", visible);
+  box.classList.toggle("stacked", tab.stacked);
+  box.classList.toggle("zoomed", tab.zoomed);
+  const created = [];
+  tab.panes.forEach((p, i) => {
+    let pane = panes.get(p.key);
+    if (!pane) {
+      pane = new Pane(p.key);
+      panes.set(p.key, pane);
+      pane.element.addEventListener("mousedown", () => { if (focused() !== pane) send("focus", { pane: p.key }); }, true);
+      created.push(pane);
+      box.append(pane.element);
+    }
+    pane.element.classList.toggle("focused", i === tab.focus);
+    pane.element.style.flexGrow = tab.panes.length < 2 ? 1 : i === 0 ? tab.ratio : 1 - tab.ratio;
+    pane.badges.replaceChildren(...badges(tab, p, i).map((text) => Object.assign(document.createElement("span"), { textContent: text })));
+  });
+  // 끄는 도중에 다른 소식이 와도 이어지도록, 구분선은 있던 것을 계속 쓴다.
+  box.tab = tab;
+  const line = box.querySelector(".divider"), first = panes.get(tab.panes[0].key).element;
+  if (tab.panes.length < 2) line?.remove();
+  else if (!line || line.previousElementSibling !== first) first.after(line ?? divider(box));
+  for (const pane of created) pane.open(); // 자리를 다 잡은 다음에 열어야 크기를 바르게 잰다
+}
+
+function badges(tab, pane, i) {
+  const other = tab.panes[1 - i];
+  return [
+    pane.private && "시크릿",
+    !pane.records && "zsh가 아니라 기록 안 함",
+    tab.zoomed && `크게 보는 중 ⇧⌘⏎${other?.alert ? ` · 옆 칸 ${other.alert}` : ""}`,
+    !tab.zoomed && pane.alert === "!" && "대답을 기다려요",
+  ].filter(Boolean);
+}
+
+function tabButton(tab, i) {
+  const button = document.createElement("button");
+  button.className = "tab";
+  button.dataset.alert = tab.alert;
+  button.setAttribute("aria-selected", String(i === state.active));
+  button.title = `${tab.name} ⌘${i + 1}${{ "!": " · 대답을 기다려요", "✓": " · 답변이 끝났어요" }[tab.alert] ?? ""}`;
+  button.append(Object.assign(document.createElement("span"), { textContent: tab.name }));
+  onPress(button, () => send("tab", { number: i + 1 }));
+  return button;
+}
+
+// onPress는 마우스를 누르는 순간 일을 한다. 아주 빨리 눌렀다 떼면 WebKit이 두 신호의 순서를 바꿔 보내서 click이 오지 않는다.
+// 키보드로 누르면 click만 온다.
+function onPress(button, action) {
+  button.addEventListener("mousedown", (event) => event.button === 0 && action());
+  button.addEventListener("click", (event) => event.detail === 0 && action());
+}
+
+// divider는 두 칸 사이의 구분선이다. 끄는 동안에는 화면만 바꾸고, 손을 떼면 서버에 비율을 알린다.
+function divider(box) {
+  const line = document.createElement("div");
+  line.className = "divider";
+  line.addEventListener("pointerdown", (event) => {
+    event.preventDefault();
+    line.setPointerCapture(event.pointerId);
+    let ratio = box.tab.ratio;
+    line.onpointermove = (e) => {
+      const { tab } = box;
+      const area = box.getBoundingClientRect();
+      const at = tab.stacked ? (e.clientY - area.top) / area.height : (e.clientX - area.left) / area.width;
+      ratio = Math.min(Math.max(at, 0.12), 0.88);
+      tab.panes.forEach((p, i) => { panes.get(p.key).element.style.flexGrow = i === 0 ? ratio : 1 - ratio; });
+    };
+    line.onpointerup = () => { line.onpointermove = null; send("ratio", { ratio }); };
+  });
+  line.addEventListener("dblclick", () => send("ratio", { ratio: 0.5 }));
+  return line;
+}
+
+// ---- 글꼴과 색 ----
+
+function openSettings() {
+  $("font").value = choice.font;
+  $("fontSize").value = choice.fontSize;
+  $("theme").value = choice.theme;
+  $("settings").hidden = false;
+  $("font").focus();
+}
+
+function closeSettings() {
+  $("settings").hidden = true;
+  focused()?.terminal.focus();
+}
+
+for (const id of ["font", "fontSize", "theme"]) {
+  $(id).addEventListener("change", () => change({ [id]: id === "fontSize" ? Number($(id).value) : $(id).value }));
+}
+$("settings").addEventListener("submit", (event) => { event.preventDefault(); closeSettings(); });
+$("settings").addEventListener("mousedown", (event) => { if (event.target === $("settings")) closeSettings(); });
+$("settings").addEventListener("keydown", (event) => { if (event.key === "Escape") closeSettings(); });
+onChange(() => { for (const pane of panes.values()) pane.restyle(); });
+
+// ---- 시작 ----
+
+onPress($("add"), () => send("newTab"));
+onPress($("find"), history.open);
+// 탭 줄이나 칸의 가장자리를 눌러도 터미널이 입력을 계속 받게 한다.
+document.addEventListener("mousedown", (event) => {
+  if (!event.target.closest(".xterm, section[role]")) event.preventDefault();
+});
+$("notice").addEventListener("click", () => { $("notice").hidden = true; });
+$("again").addEventListener("click", () => {
+  $("goodbye").hidden = true;
+  for (const pane of panes.values()) pane.close();
+  panes.clear();
+  $("stage").replaceChildren();
+  send("connect"); // 처음부터 다시 그린다
+});
+history.setup(() => focused()?.terminal.focus());
+send("connect");

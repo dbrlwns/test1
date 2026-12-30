@@ -1,0 +1,95 @@
+:root {
+  --ground: #18191c; --bar: #202125; --raised: #292b30; --line: #33353b;
+  --text: #e6e4df; --muted: #92949b; --accent: #7fa6d9; --wait: #e3a857; --done: #84b98f; --fail: #e07a6d;
+  --shadow: 0 18px 50px rgb(0 0 0 / .5);
+  color-scheme: dark;
+}
+:root[data-theme="light"] {
+  --ground: #fcfbf8; --bar: #efede8; --raised: #ffffff; --line: #dcd9d1;
+  --text: #25272b; --muted: #6d6f76; --accent: #2f659f; --wait: #a86508; --done: #33794a; --fail: #b83d2e;
+  --shadow: 0 18px 50px rgb(60 50 30 / .25);
+  color-scheme: light;
+}
+* { box-sizing: border-box; }
+[hidden] { display: none !important; }
+html, body { height: 100%; margin: 0; }
+body {
+  display: flex; flex-direction: column; overflow: hidden; background: var(--ground); color: var(--text);
+  font: 13px/1.5 -apple-system, "Apple SD Gothic Neo", sans-serif; user-select: none; -webkit-user-select: none; cursor: default;
+}
+button, input, select { font: inherit; color: inherit; }
+button { border: 0; background: none; border-radius: 6px; padding: 4px 10px; }
+button:hover { background: color-mix(in srgb, var(--text) 9%, transparent); }
+:focus-visible { outline: 2px solid var(--accent); outline-offset: -1px; }
+kbd { font: inherit; color: var(--muted); }
+
+/* 맨 위의 탭 줄. 왼쪽에는 맥의 창 단추 세 개가 놓인다. */
+#bar { display: flex; align-items: center; gap: 4px; height: 36px; padding: 0 10px 0 82px; background: var(--bar); --wails-draggable: drag; flex: none; }
+#bar button, #bar .tab { --wails-draggable: no-drag; }
+#tabs { display: flex; gap: 2px; min-width: 0; }
+.tab { display: flex; align-items: center; gap: 7px; min-width: 0; max-width: 200px; padding: 4px 12px; color: var(--muted); }
+.tab span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.tab[aria-selected="true"] { background: var(--ground); color: var(--text); }
+.tab::before { content: ""; width: 7px; height: 7px; border-radius: 50%; flex: none; display: none; }
+.tab[data-alert="!"]::before { display: block; background: var(--wait); }
+.tab[data-alert="✓"]::before { display: block; background: var(--done); }
+.tab[data-alert="!"] { color: var(--wait); }
+#space { flex: 1; }
+#find { color: var(--muted); white-space: nowrap; }
+
+/* 탭 하나는 칸 하나나 둘이다. 가려진 탭도 크기를 재야 해서 display 대신 visibility로 숨긴다. */
+#stage { position: relative; flex: 1; min-height: 0; }
+.panes { position: absolute; inset: 0; display: flex; visibility: hidden; }
+.panes.active { visibility: visible; }
+.panes.stacked { flex-direction: column; }
+.pane { position: relative; min-width: 0; min-height: 0; flex: 1 1 0; padding: 8px 4px 6px 12px; }
+/* 크게 볼 때 가려진 칸도 제자리에 둔다. 화면에서 빼면 글자 크기를 잴 수 없어서, 되돌렸을 때 크기를 잘못 맞춘다. */
+.panes.zoomed .pane:not(.focused), .panes.zoomed .divider { visibility: hidden; }
+.panes.zoomed .pane.focused { position: absolute; inset: 0; }
+.panes:not(.zoomed) .pane:not(.focused):not(:only-child) .xterm { opacity: .55; }
+.screen { width: 100%; height: 100%; overflow: hidden; }
+.divider { flex: 0 0 1px; background: var(--line); position: relative; }
+.divider::after { content: ""; position: absolute; inset: 0 -4px; cursor: col-resize; z-index: 5; }
+.stacked > .divider::after { inset: -4px 0; cursor: row-resize; }
+.badges { position: absolute; top: 8px; right: 18px; display: flex; gap: 6px; z-index: 4; pointer-events: none; }
+.badges span { padding: 1px 9px; border-radius: 99px; font-size: 11px; background: var(--raised); color: var(--muted); border: 1px solid var(--line); }
+.xterm .composition-view { background: var(--raised); color: var(--text); }
+.typing { position: absolute; z-index: 6; pointer-events: none; text-decoration: underline; white-space: pre; }
+
+#notice {
+  position: fixed; left: 50%; bottom: 22px; transform: translateX(-50%); max-width: min(640px, calc(100vw - 40px)); z-index: 20;
+  padding: 8px 16px; border-radius: 9px; background: var(--raised); border: 1px solid var(--line); box-shadow: var(--shadow);
+}
+
+section[role] { position: fixed; inset: 0; z-index: 30; display: flex; justify-content: center; background: rgb(0 0 0 / .32); }
+.card { align-self: center; width: 340px; padding: 20px; border-radius: 12px; background: var(--bar); border: 1px solid var(--line); box-shadow: var(--shadow); display: grid; gap: 14px; }
+.card h2, .card p { margin: 0; font-size: 14px; }
+.card p { white-space: pre-line; font-weight: 400; }
+.card label { display: flex; justify-content: space-between; align-items: center; gap: 12px; }
+.card input, .card select { width: 180px; padding: 4px 8px; border-radius: 6px; border: 1px solid var(--line); background: var(--ground); }
+.card button { justify-self: end; background: var(--raised); border: 1px solid var(--line); }
+
+#history { align-items: flex-start; }
+.sheet { margin-top: 56px; width: min(940px, calc(100vw - 48px)); height: min(600px, calc(100vh - 90px)); display: flex; flex-direction: column; border-radius: 12px; background: var(--bar); border: 1px solid var(--line); box-shadow: var(--shadow); overflow: hidden; }
+.search { display: flex; align-items: center; padding: 0 16px; }
+#word { flex: 1; min-width: 0; height: 50px; border: 0; outline: 0; background: none; font-size: 16px; user-select: text; -webkit-user-select: text; }
+#size { color: var(--muted); font-size: 12px; white-space: nowrap; }
+#views { display: flex; gap: 2px; padding: 0 12px 10px; border-bottom: 1px solid var(--line); }
+#views button { color: var(--muted); }
+#views button[aria-selected="true"] { background: var(--raised); color: var(--text); }
+.found { flex: 1; min-height: 0; display: grid; grid-template-columns: minmax(220px, 2fr) 3fr; }
+#rows { margin: 0; padding: 6px; list-style: none; overflow-y: auto; border-right: 1px solid var(--line); }
+#rows li { padding: 6px 10px; border-radius: 7px; }
+#rows li[aria-selected="true"] { background: color-mix(in srgb, var(--accent) 24%, transparent); }
+#rows b { display: block; font-weight: 500; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+#rows li[data-kind="command"] b { font-family: ui-monospace, Menlo, monospace; font-size: 12px; }
+#rows small { color: var(--muted); display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+#rows .failed { color: var(--fail); }
+#rows .empty { color: var(--muted); }
+#record { padding: 14px 18px; overflow: auto; white-space: pre-wrap; overflow-wrap: anywhere; user-select: text; -webkit-user-select: text; cursor: text; }
+#record.output { font: 12px/1.5 ui-monospace, Menlo, monospace; }
+#record mark { background: color-mix(in srgb, var(--wait) 45%, transparent); color: inherit; }
+#actions { display: flex; align-items: center; gap: 4px; min-height: 44px; padding: 0 10px; border-top: 1px solid var(--line); }
+#actions p { flex: 1; margin: 0 6px; color: var(--muted); }
+#actions .danger { color: var(--fail); }
+@media (max-width: 640px) { .found { grid-template-columns: 1fr; } #record { display: none; } #find kbd { display: none; } }

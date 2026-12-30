@@ -15,6 +15,7 @@ import (
 	"time"
 
 	"charm.land/cvt"
+	uv "github.com/charmbracelet/ultraviolet"
 	"github.com/charmbracelet/x/ansi"
 	"github.com/creack/pty"
 
@@ -41,6 +42,9 @@ type Pane struct {
 	shell    *exec.Cmd
 	terminal *os.File  // 가짜 터미널(PTY)
 	recorder *recorder // 명령 기록 담당. zsh가 아니면 nil
+	pen      uv.Style  // 다음에 출력할 글자의 색과 모양
+	held     []byte    // 도중에 끊긴 신호. 나머지가 오면 이어서 적는다
+	last     []byte    // 지난 출력의 마지막 글자. 영어면 nil이다
 	prepared string    // 셸이 입력을 받을 수 있게 되면 프롬프트에 적어 둘 명령
 
 	conversation string           // 이 칸의 Claude와 나누는 대화의 번호
@@ -56,6 +60,9 @@ type Hooks struct {
 // New는 directory에서 셸을 하나 띄워 칸을 만든다. 그사이 지워진 폴더면 서버가 켜진 폴더에서 띄운다.
 func New(width, height int, directory string, hooks Hooks) (*Pane, error) {
 	shell := exec.Command(shellPath())
+	if os.Getenv(message.LoginKey) != "" {
+		shell.Args = append(shell.Args, "-l")
+	}
 	if info, err := os.Stat(directory); err == nil && info.IsDir() {
 		shell.Dir = directory
 	}
@@ -82,13 +89,22 @@ func New(width, height int, directory string, hooks Hooks) (*Pane, error) {
 		terminal: terminal,
 		recorder: record,
 	}
+	p.follow()
+	// 프로그램이 "커서가 어디 있어?"처럼 물으면 화면 표가 답을 내놓는다. 그 답을 셸 쪽에 전한다.
+	go io.Copy(terminal, p.Screen)
+	return p, nil
+}
+
+// follow는 화면 표가 알려 주지 않는 것, 곧 칸 안의 프로그램이 켠 설정과 지금 글자 색을 따로 적어 두게 한다.
+func (p *Pane) follow() {
 	p.Screen.SetCallbacks(cvt.Callbacks{
 		EnableMode:  func(mode ansi.Mode) { p.Modes[mode] = true },
 		DisableMode: func(mode ansi.Mode) { delete(p.Modes, mode) },
 	})
-	// 프로그램이 "커서가 어디 있어?"처럼 물으면 화면 표가 답을 내놓는다. 그 답을 셸 쪽에 전한다.
-	go io.Copy(terminal, p.Screen)
-	return p, nil
+	p.Screen.RegisterCsiHandler('m', func(params ansi.Params) bool {
+		uv.ReadStyle(params, &p.pen)
+		return false // 화면 표도 처리해야 한다
+	})
 }
 
 // Read는 셸의 출력이 나올 때까지 기다렸다가 buf에 담는다. 셸이 끝났으면 오류를 돌려준다.
@@ -100,7 +116,7 @@ func (p *Pane) Write(keys []byte) (int, error) { return p.terminal.Write(keys) }
 // Update는 셸의 출력을 화면 표에 적고, 그 사이에 시작했거나 끝나서 저장해야 하는 명령들을 돌려준다.
 // 시작할 때 돌려준 명령은 끝날 때 내용을 채워 다시 돌려준다. 그래서 Update와 Stop을 부르는 고루틴만 그 내용을 만질 수 있다.
 func (p *Pane) Update(output []byte) (unsaved []*history.Command) {
-	p.Screen.Write(output)
+	p.Screen.Write(p.spellOut(output))
 	if p.recorder != nil {
 		unsaved, p.recorder.unsaved = p.recorder.unsaved, nil
 	}

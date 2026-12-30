@@ -65,6 +65,13 @@ type app struct {
 	dir         string // 기록 폴더. 배치도 여기에 적어 둔다
 	savedLayout string // 마지막으로 적어 둔 배치. serve의 반복문만 만진다.
 
+	// 아래는 데스크톱 앱이 보고 있을 때만 쓴다. desktop.go가 맡는다.
+	desktop   bool             // 데스크톱 앱이 보고 있다. 화면을 합쳐 그리지 않는다
+	feeds     map[string]*feed // 칸마다 앱에 보낼 출력. 열쇠는 Pane.Key
+	ready     bool             // 앱이 지난번에 보낸 출력을 다 그렸다
+	sentState string           // 마지막으로 보낸 탭과 칸의 모습
+	news      []message.News   // 앱에 알릴 Claude의 소식
+
 	hooks       pane.Hooks       // 칸을 만들 때 넘겨준다
 	directory   string           // 첫 셸이 시작하는 폴더
 	history     *history.History // 기록 파일. 열지 못했으면 nil이다
@@ -134,6 +141,7 @@ func (a *app) watch(p *pane.Pane, directory string) {
 		if p.Alert == alertWaiting && !p.Running() {
 			p.Alert = "" // 기다리던 Claude가 꺼졌다
 		}
+		a.feed(p, buf[:n])
 		if later := write(p, p.Prepared()); later != nil {
 			go later() // 셸은 받은 글자를 다시 출력한다. 여기서 기다리면 그 출력을 읽을 수 없어서 서로 멈춘다.
 		}
@@ -207,6 +215,9 @@ func (a *app) hearClaude(news *message.Claude) {
 		p.Alert, happened = alertWaiting, "대답을 기다려요"
 	case message.Failed:
 		p.Alert, happened = alertWaiting, "오류로 멈췄어요"
+	}
+	if happened != "" && a.desktop {
+		a.news = append(a.news, message.News{Pane: p.Key, Tab: t.name(), Text: "Claude가 " + happened, Waiting: news.Event != message.Answered})
 	}
 	if happened != "" && !seen && a.notice == "" {
 		number := slices.Index(a.tabs, t) + 1
@@ -324,11 +335,13 @@ func (a *app) requestDraw() {
 	}
 }
 
-// redraw는 새로 접속한 창을 위해 처음부터 전부 다시 그리게 한다.
-func (a *app) redraw() {
+// join은 새로 접속한 창에 맞춰, 처음부터 전부 다시 그리게 한다.
+func (a *app) join(desktop bool) {
 	a.mu.Lock()
 	defer a.mu.Unlock()
-	a.drawn = nil
+	a.desktop, a.drawn = desktop, nil
+	a.startFeeds()
+	a.layout()
 	a.requestDraw()
 }
 
@@ -701,7 +714,7 @@ func (a *app) coverKey(key string) {
 	s.copying, s.again = "", nil
 	var later func()
 	if again != nil {
-		later = a.doAgain(*again)
+		later, s.message = a.doAgain(*again)
 	}
 	a.mu.Unlock()
 
@@ -728,11 +741,11 @@ func resumeCommand(conversation string) string {
 }
 
 // doAgain은 검색 화면에서 고른 기록을 칸에서 이어 하게 준비한다. 명령을 프롬프트에 적기만 하고, 실행은 사용자가 한다.
-// 하지 못하면 검색 화면을 그대로 두고 이유를 알린다. 잠근 채로 부르고, 돌려준 일은 잠금을 푼 뒤에 한다.
-func (a *app) doAgain(e history.Entry) (later func()) {
-	p, s := a.focused(), a.search
+// 하지 못하면 검색 화면을 그대로 두고 이유(problem)를 돌려준다. 잠근 채로 부르고, 돌려준 일(later)은 잠금을 푼 뒤에 한다.
+func (a *app) doAgain(e history.Entry) (later func(), problem string) {
+	p := a.focused()
 	if p == nil {
-		return nil // 서버가 끝나는 중이다
+		return nil, "" // 서버가 끝나는 중이다
 	}
 	var command, directory string
 	if e.Turn != nil {
@@ -741,16 +754,14 @@ func (a *app) doAgain(e history.Entry) (later func()) {
 			a.activate(t)
 			a.layout() // 크게 보던 탭이면 보이는 칸이 바뀔 수 있다
 			a.search, a.notice = nil, "이 대화는 아직 켜져 있어서, 그 칸으로 왔어요."
-			return nil
+			return nil, ""
 		}
 		if command = resumeCommand(e.Turn.Conversation); command == "" {
-			s.message = "대화 번호를 알 수 없어서 이어 갈 수 없어요."
-			return nil
+			return nil, "대화 번호를 알 수 없어서 이어 갈 수 없어요."
 		}
 		var err error
 		if directory, err = a.history.DirectoryOf(e.Turn.Conversation); err != nil {
-			s.message = "대화한 폴더를 찾지 못했어요: " + err.Error()
-			return nil
+			return nil, "대화한 폴더를 찾지 못했어요: " + err.Error()
 		}
 	} else {
 		command, directory = e.Command.Text, e.Command.Directory
@@ -758,12 +769,10 @@ func (a *app) doAgain(e history.Entry) (later func()) {
 
 	if e.Turn != nil || !p.AtPrompt() { // 하던 일이 있는 칸은 건드리지 않는다
 		if len(a.tabs) == maxTabs {
-			s.message = fullNotice
-			return nil
+			return nil, fullNotice
 		}
 		if err := a.openTab(directory); err != nil {
-			s.message = "새 탭을 만들지 못했어요: " + err.Error()
-			return nil
+			return nil, "새 탭을 만들지 못했어요: " + err.Error()
 		}
 		p = a.focused()
 	}
@@ -771,14 +780,14 @@ func (a *app) doAgain(e history.Entry) (later func()) {
 	p.Scroll = nil // 올려 보던 칸이면 적은 명령이 보이지 않는다
 	if !p.Records() {
 		a.notice = "zsh가 아니라서 명령을 적어 두지 못했어요."
-		return nil
+		return nil, ""
 	}
 	a.notice = "명령을 적어 뒀어요. 실행하려면 Enter를 누르세요."
 	if _, err := os.Stat(directory); e.Turn != nil && err != nil { // 엉뚱한 폴더의 파일을 고치게 될 수 있으니 알린다
 		a.notice = "대화한 폴더가 없어져서 다른 폴더에서 열었어요. 그래도 이으려면 Enter를 누르세요."
 	}
 	p.Prepare(command)
-	return write(p, p.Prepared()) // 새 칸이면 아직 준비가 안 됐으니 watch가 적는다
+	return write(p, p.Prepared()), "" // 새 칸이면 아직 준비가 안 됐으니 watch가 적는다
 }
 
 // talking은 이 대화를 나누는 Claude가 켜져 있는 칸을 찾는다. 없으면 nil이다.

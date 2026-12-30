@@ -29,6 +29,8 @@ cd ~/Desktop/exGo && go run .
 
 Ctrl+B를 누르면 맨 아랫줄에 다음에 누를 수 있는 키가 나와요. 방향키는 **꼭 Ctrl에서 손을 떼고** 누르세요. Ctrl을 누른 채로 ← →를 누르면 맥이 바탕화면을 옮기는 단축키로 알아들어서, 이 프로그램까지 오지 않아요. 나머지 키는 Ctrl을 누르고 있어도 돼요. 한글 입력 상태에서 `N`이나 `W`가 바로 안 먹으면 Ctrl을 누른 채로 눌러 보세요.
 
+**맥 앱으로도 쓸 수 있어요.** 같은 셸과 기록을 창으로 보여 줘요. 자세한 내용은 [맥 앱](#맥-앱)에 있어요.
+
 아랫줄이 바뀌지 않으면 Ctrl+B가 이 프로그램에 도착하지 않은 거예요. herdr나 tmux 안에서 실행하면 그 프로그램이 Ctrl+B를 먼저 가져가니, 새 터미널 창에서 바로 실행하세요.
 
 [level4](level4/README.md)에서 시작해서 새 기능을 하나씩 더해 가요. `level0`~`level4`는 공부용이라 그대로 두고, 이 프로그램과 코드를 나눠 쓰지 않아요. 기능마다 왜 그렇게 만들었고 어디에서 실패했는지는 [history.md](history.md)에, 앞으로 무엇을 만들지는 [spec.md](spec.md)에 적어 둬요.
@@ -37,12 +39,27 @@ Ctrl+B를 누르면 맨 아랫줄에 다음에 누를 수 있는 키가 나와�
 
 ```
 exGo/
-├── main.go                  시작점. 화면 담당으로 돌지, 서버로 돌지 골라요
+├── main.go                  터미널 판의 시작점. 화면 담당으로 돌지, 서버로 돌지 골라요
+├── desktop/                 맥 앱
+│   ├── main.go              앱의 시작점. 창과 메뉴, 단축키를 만들어요
+│   ├── bridge.go            서버와 화면 사이에서 소식을 전해요
+│   ├── build.sh             exGo.app을 만들어요
+│   ├── hangul.test.mjs      hangul.js의 테스트
+│   └── frontend/            창 안의 화면
+│       ├── app.js           탭과 칸을 서버가 알려 준 대로 놓아요
+│       ├── terminal.js      칸 하나. 글자는 xterm.js가 그려요
+│       ├── hangul.js        한글이 낱자로 흩어지지 않게 해요
+│       ├── history.js       기록 찾기 화면
+│       ├── look.js          글꼴과 색
+│       ├── bridge.js        bridge.go와 이야기해요
+│       └── xterm/           xterm.js 6.0.0. 남이 만든 것이라 고치지 않아요
 └── internal/
     ├── client/
     │   └── client.go        화면 담당. 키를 보내고, 받은 그림을 보여 줘요
     ├── server/
     │   ├── server.go        접속을 받고 그림을 보내요
+    │   ├── desktop.go       맥 앱에는 칸마다 따로 보내고, 앱이 시킨 일을 해요
+    │   ├── desktop_test.go  desktop.go의 테스트
     │   ├── app.go           키를 칸에 나눠 주고, 보고 있는 탭을 한 화면으로 합쳐요
     │   ├── app_test.go      app.go의 테스트
     │   ├── tab.go           탭과 칸을 만들고, 없애고, 제자리에 놓아요
@@ -58,6 +75,8 @@ exGo/
     │   ├── folder.go        칸의 셸이 지금 있는 폴더를 맥에 물어봐요
     │   ├── scroll.go        지나간 화면 올려 보기
     │   ├── scroll_test.go   scroll.go의 테스트
+    │   ├── snapshot.go      지금 화면을 다른 터미널에 똑같이 그리는 신호를 만들어요
+    │   ├── repeat.go        앞 글자를 반복하라는 신호를 풀어 써요
     │   ├── record.go        명령이 언제 시작하고 끝났는지 알아내요
     │   └── hooks.zsh        셸이 시작과 끝을 알려 주게 하는 스크립트
     ├── claude/
@@ -68,7 +87,8 @@ exGo/
     │   ├── history_test.go  history 폴더의 테스트
     │   └── schema.go        기록 표의 구조. 옛 파일을 새 구조로 바꿔요
     └── message/
-        └── message.go       화면 담당과 서버가 주고받는 내용
+        ├── message.go       화면 담당과 서버가 주고받는 내용
+        └── desktop.go       맥 앱과 서버가 주고받는 내용
 ```
 
 "화면 표"는 칸의 몇 번째 줄, 몇 번째 자리에 어떤 글자가 있는지 적어 둔 표예요.
@@ -90,6 +110,8 @@ main ─┬─→ client ───→ message
                             └─→ message
 ```
 
+맥 앱의 `desktop/main.go`도 `main`과 똑같이 `client`, `server`, `claude`, `message`를 써요. 서버가 앱 안에 들어 있는 셈이에요.
+
 화살표는 늘 한 방향이에요. 두 폴더가 서로를 `import`하면 Go는 빌드해 주지 않아요. 예를 들어 `pane`이 `server`를 부르고 싶어지면, 그 코드는 `server`에 있어야 한다는 신호예요.
 
 ## 키 하나가 지나가는 길
@@ -105,6 +127,48 @@ main ─┬─→ client ───→ message
 | 5 | `history`의 `Save` | 시작했거나 끝난 명령이 있으면 저장해요 |
 | 6 | `server`의 `serve`, `frame` | 칸들을 한 화면으로 합쳐 `message.Reply`에 담아 보내요 |
 | 7 | `client`의 `show` | 받은 그림을 내 터미널에 써요 |
+
+## 맥 앱
+
+먼저 앱을 만들어요. 처음에는 조금 오래 걸려요.
+
+```bash
+cd ~/Desktop/exGo && ./desktop/build.sh
+```
+
+```bash
+open ~/Desktop/exGo/desktop/build/exGo.app
+```
+
+| 단축키 | 하는 일 |
+|---|---|
+| ⌘T, ⌘1~⌘9 | 새 탭, 그 번호의 탭으로 가기 |
+| ⌘D, ⇧⌘D | 칸 나누기, 좌우·위아래 바꾸기 |
+| ⌘[ ⌘] | 옆 칸으로 가기 |
+| ⇧⌘Enter | 칸 크게 보기 |
+| ⌘W | 칸 닫기. 실행 중인 명령이 있으면 먼저 물어봐요 |
+| ⌘F | 기록 찾기. Enter로 대화를 잇거나 명령을 다시 써요 |
+| ⇧⌘P | 시크릿 모드 |
+| ⌘+ ⌘- ⌘0 | 글자 크기 |
+| ⌘, | 글꼴과 색 |
+
+글자를 끌어서 고르면 바로 복사되고, 주소는 ⌘를 누른 채 누르면 열려요. 앱에서는 Ctrl+B를 쓰지 않아서, 누르면 셸로 들어가요.
+
+- **터미널 판과 같은 서버를 써요.** 창을 닫아도 셸은 계속 돌아요. 앱에서 하던 일을 터미널에서 `go run .`으로 이어 볼 수 있고, 반대로도 돼요. 한 번에 한 창에서만 볼 수 있어서, 새로 연 쪽이 가져가요.
+- **앱이 이어지지 않는다고 하면** 옛 서버가 돌고 있는 거예요. 터미널에서 exGo를 켜서 칸을 모두 닫고 다시 접속하세요.
+- **맥이 폴더를 열어도 되는지 물을 수 있어요.** 데스크탑이나 문서 폴더에서 처음 일할 때예요. 답할 때까지 그 칸은 멈춰 있어요. 앱을 새로 만들면 다시 물을 수 있어요.
+- **Claude가 답을 마치거나 기다리면 맥의 알림으로도 알려 줘요.** 알림이 오지 않으면 시스템 설정 → 알림 → exGo에서 켜세요.
+
+### 터미널 판과 다르게 움직이는 곳
+
+터미널 판에서는 서버가 모든 칸을 그림 한 장으로 합쳐 보내요. 앱에서는 이렇게 달라요.
+
+1. 앱이 접속하면 `server/desktop.go`의 `startFeeds`가 칸마다 보낼 것을 따로 준비해요.
+2. 앱이 칸의 크기를 알려 주면, `Snapshot`이 그때까지의 화면을 통째로 만들어 보내요.
+3. 그 뒤로는 셸의 출력을 칸마다 그대로 보내고, xterm.js가 그려요. 다 그렸다는 답이 와야 다음 것을 보내요. 1MB 넘게 밀리면 다시 화면을 통째로 보내요.
+4. 탭과 칸의 모습은 `state`가 따로 알려 줘요. 앱은 그대로 놓기만 하고, 만들고 없애는 일은 터미널 판과 같은 코드가 해요.
+
+한글은 `hangul.js`가 조합 중인 글자를 붙잡아 뒀다가, 다음 글자로 넘어갈 때 셸에 보내요. 이것이 없으면 "안녕"이 "ㅇㄴ"으로 들어가요.
 
 ## 탭과 Claude 표시
 
@@ -304,6 +368,9 @@ SQLite는 보통 지운 글자를 파일 안에 그대로 남겨 두고 "빈자�
 | 마우스 바꾸기 | `server/mouse.go`. 누르면 `push`, 끌면 `drag`, 휠은 `roll`. 고른 글자를 정하는 곳은 `pane/scroll.go`의 `selected` |
 | 되살리는 내용 바꾸기 | `server/layout.go`의 `savedLayout`, `saveLayout`, `restore` |
 | 검색에서 이어 하기 바꾸기 | `server/app.go`의 `doAgain`. 셸이 준비됐을 때 적는 일은 `pane/pane.go`의 `Prepare`, `Prepared` |
+| 맥 앱의 단축키와 메뉴 바꾸기 | `desktop/main.go`의 `menu`. 서버에 바로 시키지 않는 일은 `frontend/app.js`의 `commands` |
+| 맥 앱에 새로운 일 시키기 | `message/desktop.go`의 `Action`, `server/desktop.go`의 `do` |
+| 맥 앱의 모습 바꾸기 | `desktop/frontend/style.css`, 터미널의 색은 `look.js` |
 | 단축키 화면 바꾸기 | `server/help.go`의 `shortcuts`. 단축키를 더하면 여기에도 적어요 |
 | 검색 화면 바꾸기 | `server/search.go`. 찾는 방법은 `history/history.go`의 `Find`, `Sessions` |
 | Claude에게서 받는 소식 바꾸기 | `claude/claude.go`의 `Install`, `parse`, `server/app.go`의 `hearClaude`, `saveClaude` |
@@ -319,6 +386,12 @@ SQLite는 보통 지운 글자를 파일 안에 그대로 남겨 두고 "빈자�
 
 ```bash
 cd ~/Desktop/exGo && go test ./...
+```
+
+맥 앱의 한글 입력은 Node.js로 따로 확인해요.
+
+```bash
+cd ~/Desktop/exGo && node --test desktop/hangul.test.mjs
 ```
 
 `go run .` 대신 `go build`를 하면 `exgo`라는 실행 파일이 생겨요. 이 파일은 git에 올라가지 않게 해 뒀어요(`.gitignore`).

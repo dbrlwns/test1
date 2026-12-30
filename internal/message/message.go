@@ -19,6 +19,10 @@ const InsideKey = "EXGO"
 // PaneKey는 칸 안의 프로그램이, 자기가 어느 칸에 있는지 알게 해 주는 환경 변수다. 값은 칸마다 다르다.
 const PaneKey = "EXGO_PANE"
 
+// LoginKey는 셸을 로그인 셸로 띄우라는 환경 변수다. Finder에서 켠 앱은 터미널에서 켰을 때와 달리 PATH가 거의 비어
+// 있어서, 셸이 사용자의 로그인 설정(.zprofile)부터 읽어야 한다.
+const LoginKey = "EXGO_LOGIN"
+
 // SharedModes는 선택된 칸의 프로그램이 켜면 진짜 터미널에도 켜는 설정이다.
 // 그래야 방향키와 붙여넣기가 그 프로그램이 기대하는 모양으로 들어온다.
 var SharedModes = []ansi.Mode{ansi.ModeCursorKeys, ansi.ModeBracketedPaste}
@@ -26,11 +30,12 @@ var SharedModes = []ansi.Mode{ansi.ModeCursorKeys, ansi.ModeBracketedPaste}
 // MouseModes는 진짜 터미널이 마우스를 이 프로그램에 넘기게 하는 설정이다. 누르기, 끌기, 휠이 온다.
 var MouseModes = []ansi.Mode{ansi.ModeMouseButtonEvent, ansi.ModeMouseExtSgr}
 
-// Request는 화면 담당이나 Claude의 훅이 서버에 보내는 것이다.
+// Request는 화면 담당이나 데스크톱 앱, Claude의 훅이 서버에 보내는 것이다.
 type Request struct {
 	Keys       []byte
 	Cols, Rows int     // 창 크기를 알릴 때만 0이 아니다
 	Claude     *Claude // 훅만 채운다
+	Action     *Action // 데스크톱 앱만 채운다
 }
 
 // Event는 칸에서 켠 Claude에게 생긴 일이다.
@@ -57,12 +62,15 @@ type Claude struct {
 // Reply는 서버가 보내는 것이다. 훅에는 저장을 마쳤다는 뜻으로 빈 Reply를 보낸다.
 type Reply struct {
 	Draw    []byte
-	Goodbye string // 비어 있지 않으면 연결을 끝낸다는 뜻이고, 사용자에게 보여 줄 말이다
+	Goodbye string  // 비어 있지 않으면 연결을 끝낸다는 뜻이고, 사용자에게 보여 줄 말이다
+	Done    bool    // 모든 셸이 끝나서 연결을 끝낸다
+	Update  *Update // 데스크톱 앱에만 보낸다
 }
 
 // Link는 서버와 화면 담당을 잇는 연결이다.
 type Link struct {
 	net.Conn
+	Desktop bool // 데스크톱 앱의 연결이다. 서버가 채운다
 	decoder *gob.Decoder
 	mu      sync.Mutex // 메시지 두 개가 섞여 나가지 않게 한다
 	encoder *gob.Encoder

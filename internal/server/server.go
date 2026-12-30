@@ -8,6 +8,7 @@
 //	mouse.go   마우스로 고르고, 올려 보고, 옮겨 간다
 //	search.go  검색 화면
 //	help.go    단축키 화면
+//	desktop.go 데스크톱 앱에 칸마다 따로 보낸다
 package server
 
 import (
@@ -98,6 +99,7 @@ func Run(colsText, rowsText string) error {
 // listen은 화면 담당 하나가 보내는 창 크기와 키 입력을 받는다. Claude의 훅이 보내는 소식도 여기로 온다.
 func listen(client *message.Link, a *app, joined, left chan<- *message.Link) {
 	keys := keyboard{app: a}
+	desk := desk{app: a}
 	hasJoined := false
 	for {
 		var r message.Request
@@ -107,6 +109,17 @@ func listen(client *message.Link, a *app, joined, left chan<- *message.Link) {
 		if r.Claude != nil {
 			a.hearClaude(r.Claude)
 			client.Send(message.Reply{}, clientTimeout)
+			continue
+		}
+		if r.Action != nil {
+			if !hasJoined {
+				hasJoined, client.Desktop = true, true
+				a.greet()
+				joined <- client
+			}
+			if reply := desk.do(*r.Action); reply != nil {
+				client.Send(message.Reply{Update: reply}, clientTimeout)
+			}
 			continue
 		}
 		if r.Cols > 0 {
@@ -133,13 +146,24 @@ func serve(a *app, joined, left <-chan *message.Link) {
 	var client *message.Link // 지금 화면을 보고 있는 창. 없으면 nil이고, 셸들은 그래도 계속 돈다.
 	goodbye := func(text string) {
 		if client != nil {
-			client.Send(message.Reply{Goodbye: text}, clientTimeout)
+			client.Send(message.Reply{Goodbye: text, Done: text == doneText}, clientTimeout)
 			client.Close()
 			client = nil
 		}
 	}
-	draw := func() {
-		if client != nil && client.Send(message.Reply{Draw: a.frame()}, clientTimeout) != nil {
+	draw := func(quiet bool) {
+		if client == nil {
+			return
+		}
+		var r message.Reply
+		if client.Desktop {
+			if r.Update = a.update(quiet); r.Update == nil {
+				return
+			}
+		} else {
+			r.Draw = a.frame()
+		}
+		if client.Send(r, clientTimeout) != nil {
 			client.Close()
 			client = nil
 		}
@@ -152,13 +176,13 @@ func serve(a *app, joined, left <-chan *message.Link) {
 		case c := <-joined:
 			goodbye(takeText)
 			client = c
-			a.redraw()
+			a.join(c.Desktop)
 		case c := <-left:
 			if c == client {
 				client = nil
 			}
 		case <-a.changed:
-			draw()
+			draw(false)
 			quiet.Reset(cvt.SyncTimeout)
 			if !waiting { // 출력이 끊이지 않아도 미뤄지지 않게, 기다리는 중이면 다시 맞추지 않는다
 				saving.Reset(layoutDelay)
@@ -168,7 +192,7 @@ func serve(a *app, joined, left <-chan *message.Link) {
 		case <-quiet.C:
 			// 프로그램이 화면을 그리다 말고 죽으면 화면 표가 잠시 옛 모습을 보여 준다.
 			// 조용해진 뒤에 한 번 더 그려서 마지막 모습을 맞춘다.
-			draw()
+			draw(true)
 		case <-saving.C:
 			waiting = false
 			a.saveLayout()

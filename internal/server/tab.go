@@ -113,7 +113,11 @@ func (a *app) top() int {
 }
 
 // layout은 모든 탭의 칸을 제자리에 놓는다. 가려진 탭도 맞춰 둬야, 옮겨 갔을 때 바로 볼 수 있다.
+// 데스크톱 앱이 보고 있으면 칸의 크기를 앱이 정하므로 건드리지 않는다.
 func (a *app) layout() {
+	if a.desktop {
+		return
+	}
 	for _, t := range a.tabs {
 		if t.zoomed { // 가려진 칸은 그대로 뒀다가, 다시 보일 때 맞춘다.
 			b := places(1, false, 0, a.cols, a.rows-a.top())[0]
@@ -231,7 +235,11 @@ func (a *app) addPane() {
 		a.notice = "한 탭에는 칸을 2개까지 둬요. 새 탭은 Ctrl+B 떼고 T"
 		return
 	}
-	boxes := places(maxPanes, t.stacked, 0.5, a.cols, a.rows-a.top())
+	cols, rows := a.cols, a.rows-a.top()
+	if a.desktop { // 앱이 곧 알맞은 크기를 알려 준다. 그때까지 쓸 크기다.
+		cols, rows = t.focused().Screen.Width(), t.focused().Screen.Height()+1
+	}
+	boxes := places(maxPanes, t.stacked, 0.5, cols, rows)
 	if tooSmall(boxes) {
 		a.notice = "창이 작아서 나눌 수 없어요. 창을 키우거나 Ctrl+B 떼고 T로 새 탭을 만드세요."
 		return
@@ -260,7 +268,7 @@ func (a *app) turn() {
 		a.notice = "칸이 하나뿐이에요. Ctrl+B 떼고 N으로 나눈 다음 바꾸세요."
 	case t.zoomed:
 		a.notice = zoomedNotice
-	case tooSmall(places(2, !t.stacked, 0.5, a.cols, a.rows-a.top())):
+	case !a.desktop && tooSmall(places(2, !t.stacked, 0.5, a.cols, a.rows-a.top())):
 		a.notice = "창이 작아서 바꿀 수 없어요. 창을 키워 주세요."
 	default:
 		t.stacked, t.ratio = !t.stacked, 0.5
