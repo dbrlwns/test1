@@ -101,7 +101,7 @@ func (t *tab) name() string {
 	p := t.focused()
 	name := filepath.Base(p.Folder())
 	for _, word := range strings.Fields(p.Command()) {
-		if !strings.Contains(word, "=") { // LANG=ko claude처럼 앞에 붙은 설정은 건너뛴다
+		if !strings.Contains(word, "=") && word != "&" { // LANG=ko claude처럼 앞에 붙은 설정과, PowerShell의 실행 기호는 건너뛴다
 			name += "·" + filepath.Base(word)
 			break
 		}

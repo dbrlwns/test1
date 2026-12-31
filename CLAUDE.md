@@ -114,7 +114,7 @@ CGO_ENABLED=0 GOOS=windows go vet ./...
 - `app.active`가 nil이면 서버가 끝나는 중이다. 이때 칸을 더하면 나중에 `done`을 두 번 닫게 된다. 칸을 쓰기 전에 `focused()`가 nil인지 확인한다.
 - 탭 줄은 탭이 2개 이상일 때만 있다(`top`). 그래서 탭이 1개와 2개 사이를 오갈 때 모든 칸의 높이가 바뀐다. `layout`은 가려진 탭의 칸도 맞춘다.
 - 위아래로 놓으면 위 칸의 안내 줄이 구분선을 겸한다. 칸마다 바로 아래에 안내 줄이 하나씩 있는 셈이다.
-- 새 칸의 폴더는 `Pane.Folder`가 맥의 `proc_pidinfo`로 알아낸다.
+- 새 칸의 폴더는 `Pane.Folder`가 알아낸다. 맥에서는 `proc_pidinfo`로, 윈도우에서는 PowerShell이 알려 준 것(`recorder.folder`)으로 안다.
 - `watch`는 셸이 끝난 칸을 `remove`로 목록에서 먼저 빼고 나서 `Close`한다. 순서를 바꾸면 다른 고루틴의 `layout`이 닫힌 칸의 크기를 바꾸려다 경쟁 상태가 생긴다. `level2`~`level4`에는 옛 순서가 남아 있다.
 - `closePane`(Ctrl+B W)은 `Hangup`으로 셸에 SIGHUP만 보낸다. 칸을 목록에서 빼는 일은 `exit`와 똑같이 `watch`가 한다. bash는 켜지는 몇 밀리초 동안 이 신호를 놓칠 수 있어서, 1초 뒤에도 살아 있으면 강제로 끝낸다.
 - 명령이 실행 중이면 닫기 전에 묻는다. `recorder.running`으로 알기 때문에, 기록하지 않는 명령은 묻지 못한다. 물어본 칸은 `keyboard.asked`에 두고 다른 키를 누르면 지운다. 참/거짓이 아니라 칸을 적어 두는 것은, 그사이 그 칸이 저절로 닫혔을 때 다른 칸을 묻지 않고 닫지 않기 위해서다.
@@ -190,7 +190,9 @@ CGO_ENABLED=0 GOOS=windows go vet ./...
 - 운영체제마다 다른 코드는 `terminal`, `detached`, `lock` 세 곳뿐이고 `_darwin.go`와 `_windows.go`에 있다. 다른 파일에서 `syscall`의 맥 전용 함수를 부르지 않는다.
 - 터미널 판(`main.go`, `client.go`)은 `!windows`다. `Connect`는 앱도 쓰므로 `connect.go`에 따로 둔다.
 - 기록하지 않는다. `startRecording`이 Claude의 훅만 준비하고 `errNotYet`을 돌려준다. PowerShell에는 `hooks.zsh`에 해당하는 것이 없다. 덕분에 SQLite를 열지 않아 `CGO_ENABLED=0`으로 빌드된다.
-- 탭의 Claude 표시는 `hooks.ps1`이 만드는 `claude` 함수가 맡는다. 스크립트 실행이 막힌 컴퓨터에서도 되게 파일이 아니라 `-Command`로 넘긴다. 명령이 끝난 것을 알 수 없어서(`Records`가 거짓), Claude가 꺼지면 이 함수가 훅을 `SessionEnd`로 불러 알린다. PowerShell 5.1은 훅에 보내는 글 앞에 BOM을 붙인다.
+- 탭의 Claude 표시는 `hooks.ps1`이 만드는 `claude` 함수가 맡는다. 스크립트 실행이 막힌 컴퓨터에서도 되게 파일이 아니라 `-Command`로 넘긴다. PSReadLine이 없으면 명령이 끝난 것을 알 수 없어서, Claude가 꺼지면 이 함수가 훅을 `SessionEnd`로 불러 알린다. PowerShell 5.1은 훅에 보내는 글 앞에 BOM을 붙인다.
+- PowerShell은 실행 중인 명령과 폴더만 알려 준다. `hooks.ps1`이 `PSConsoleHostReadLine`을 감싸서 입력을 기다릴 때(`ready`)와 Enter를 눌렀을 때(`start`) 표시를 보낸다. 이때 `recorder.watching`이 참이고 아무것도 저장하지 않는다. `Running`은 참일 수 있지만 `Records`는 거짓이다.
+- Ctrl+C를 무시하는 상태는 부모 프로그램에서 물려받는다. `launch`가 셸을 띄우기 직전에 푼다. 시험 도구로 앱을 띄우면 이 상태일 때가 많다.
 - Claude Code는 터미널에 상태를 직접 알리는 규약(OSC 7501)도 쓴다. 윈도우에서는 ConPTY가 터미널의 대답을 버려서 쓸 수 없다(2.1.358로 확인).
 - 가짜 터미널(ConPTY)은 셸이 끝나도 닫지 않으면 `Read`가 끝나지 않는다. 닫을 때는 남은 출력을 누가 읽을 때까지 멈출 수 있어서, `closeConsole`은 잠금을 푼 뒤에 닫는다.
 - Wails 3.2.0의 윈도우판은 `/ [ ] = - ,`와 Enter가 든 메뉴 단축키를 알아듣지 못한다(누른 키를 `oem_2`, `return`으로 부른다). 그래서 메뉴를 만들지 않고 `keys.js`가 단축키를 받는다. 화면의 글은 맥의 단축키로 쓰고 `label`로 바꾼다.

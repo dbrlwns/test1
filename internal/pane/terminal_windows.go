@@ -13,7 +13,7 @@ import (
 	"golang.org/x/sys/windows"
 )
 
-// 윈도우의 가짜 터미널(ConPTY). 맥에서 빌드만 해 봤고, 윈도우에서 실행해 보지는 않았다(windows.md).
+// 윈도우의 가짜 터미널(ConPTY).
 
 // terminal은 셸과, 셸이 연결된 가짜 터미널이다. 맥에서 같은 일을 하는 것은 terminal_darwin.go에 있다.
 type terminal struct {
@@ -26,6 +26,8 @@ type terminal struct {
 	mu      sync.Mutex
 	console windows.Handle // 닫았으면 0
 }
+
+var setConsoleCtrlHandler = windows.NewLazySystemDLL("kernel32.dll").NewProc("SetConsoleCtrlHandler")
 
 // shellCommand는 칸에서 띄울 셸이다. 새 PowerShell, 윈도우에 든 PowerShell, 명령 프롬프트 순서로 찾는다.
 func shellCommand() *exec.Cmd {
@@ -111,6 +113,8 @@ func launch(shell *exec.Cmd, console windows.Handle) (*os.Process, error) {
 	start.Cb = uint32(unsafe.Sizeof(start))
 	// 서버의 출력은 server.log로 간다. 비워 둔다고 적지 않으면 셸의 출력까지 그리로 갈 수 있다.
 	start.Flags = windows.STARTF_USESTDHANDLES
+	// Ctrl+C를 무시하는 상태는 부모에게서 물려받는다. 앱을 켠 프로그램이 그런 상태였으면 칸의 명령을 멈출 수 없으므로 푼다.
+	setConsoleCtrlHandler.Call(0, 0)
 	var info windows.ProcessInformation
 	err = windows.CreateProcess(program, command, nil, nil, false,
 		windows.EXTENDED_STARTUPINFO_PRESENT|windows.CREATE_UNICODE_ENVIRONMENT, &env[0], directory, &start.StartupInfo, &info)
@@ -138,7 +142,7 @@ func (t *terminal) resize(width, height int) {
 	}
 }
 
-// folder는 셸이 시작한 폴더다. 맥과 달리 cd로 옮겨 간 곳은 아직 알지 못한다.
+// folder는 셸이 시작한 폴더다. 맥과 달리 cd로 옮겨 간 곳은 알 수 없어서, PowerShell이 알려 준 것(recorder.folder)이 있으면 그것을 먼저 쓴다.
 func (t *terminal) folder() string { return t.directory }
 
 // hangup은 터미널을 닫는다. 윈도우가 셸과 그 안의 프로그램에 끝내라고 알린다. 1초가 지나도 남아 있으면 강제로 끝낸다.

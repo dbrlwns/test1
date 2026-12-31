@@ -44,21 +44,26 @@ func InstallHooks(dir string) (string, error) {
 
 // recorder는 셸이 보내는 표시를 보고, 명령이 언제 시작해 무엇을 출력하고 어떻게 끝났는지 알아낸다.
 type recorder struct {
-	screen  *cvt.Emulator
-	secret  string             // 이 칸의 셸만 아는 값. 출력된 글자가 표시를 흉내 내도 속지 않는다.
-	running *history.Command   // 지금 실행 중인 명령
-	marking bool               // 바로 다음에 오는 "여기부터 출력" 표시가 우리 셸의 것이다
-	unsaved []*history.Command // 시작했거나 끝나서 저장해야 하는 명령
-	private bool               // 시크릿 모드. 지금부터 하는 일은 저장하지 않는다
-	hidden  bool               // 실행 중인 명령이 시크릿 모드에서 시작했다. 도중에 모드를 꺼도 저장하지 않는다
-	kept    *string            // 비어 있지 않으면, 실행 중인 명령의 출력은 여기까지만 저장한다
-	closing bool               // 칸을 닫는 중이라, 셸이 끝났다고 알려도 듣지 않는다
+	screen   *cvt.Emulator
+	watching bool               // 명령이 실행 중인지와 폴더만 알아낸다. 내용은 저장하지 않는다. PowerShell이 그렇다
+	folder   string             // 셸이 마지막으로 알려 준 폴더. PowerShell만 알려 준다
+	secret   string             // 이 칸의 셸만 아는 값. 출력된 글자가 표시를 흉내 내도 속지 않는다.
+	running  *history.Command   // 지금 실행 중인 명령
+	marking  bool               // 바로 다음에 오는 "여기부터 출력" 표시가 우리 셸의 것이다
+	unsaved  []*history.Command // 시작했거나 끝나서 저장해야 하는 명령
+	private  bool               // 시크릿 모드. 지금부터 하는 일은 저장하지 않는다
+	hidden   bool               // 실행 중인 명령이 시크릿 모드에서 시작했다. 도중에 모드를 꺼도 저장하지 않는다
+	kept     *string            // 비어 있지 않으면, 실행 중인 명령의 출력은 여기까지만 저장한다
+	closing  bool               // 칸을 닫는 중이라, 셸이 끝났다고 알려도 듣지 않는다
 }
 
-func newRecorder(screen *cvt.Emulator) *recorder {
-	r := &recorder{screen: screen, secret: rand.Text()}
-	screen.SetScrollbackSize(recordedLines)
+func newRecorder(screen *cvt.Emulator, watching bool) *recorder {
+	r := &recorder{screen: screen, watching: watching, secret: rand.Text()}
 	screen.RegisterOscHandler(7717, r.mark)
+	if watching {
+		return r
+	}
+	screen.SetScrollbackSize(recordedLines)
 	// 칸 안에서 접속한 다른 셸도 133 표시를 보낼 수 있다. 우리 것이 아니면 무시한다.
 	screen.RegisterOscHandler(133, func([]byte) bool {
 		ours := r.marking
@@ -81,6 +86,9 @@ func (r *recorder) env(hooks Hooks) []string {
 //
 //	7717;비밀값;start;명령;폴더
 //	7717;비밀값;end;종료 코드
+//	7717;비밀값;ready;폴더
+//
+// ready는 PowerShell(hooks.ps1)이 명령을 입력받기 시작할 때 보낸다. 실행 중이던 명령이 있으면 끝난 것이다.
 func (r *recorder) mark(data []byte) bool {
 	fields := strings.Split(string(data), ";")
 	if len(fields) < 4 || fields[1] != r.secret {
@@ -92,7 +100,7 @@ func (r *recorder) mark(data []byte) bool {
 		directory, err2 := base64.StdEncoding.DecodeString(fields[4])
 		if err1 == nil && err2 == nil {
 			r.running = &history.Command{Text: string(text), Directory: string(directory), StartedAt: time.Now()}
-			r.hidden, r.kept = r.private, nil
+			r.hidden, r.kept = r.private || r.watching, nil
 			if !r.hidden {
 				r.unsaved = append(r.unsaved, r.running)
 			}
@@ -102,6 +110,13 @@ func (r *recorder) mark(data []byte) bool {
 		r.running.ExitCode, _ = strconv.Atoi(fields[3])
 		r.running.Exited = true
 		r.end()
+	case fields[2] == "ready":
+		if folder, err := base64.StdEncoding.DecodeString(fields[3]); err == nil {
+			r.folder = string(folder)
+		}
+		if r.running != nil && !r.closing {
+			r.end()
+		}
 	}
 	return true
 }

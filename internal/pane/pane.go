@@ -39,7 +39,7 @@ type Pane struct {
 	Scroll  *Scroll // 위로 올려 보는 화면. 올려 보지 않으면 nil
 
 	terminal *terminal // 셸과 가짜 터미널. 운영체제마다 다르다(terminal_darwin.go, terminal_windows.go)
-	recorder *recorder // 명령 기록 담당. zsh가 아니면 nil
+	recorder *recorder // 명령을 지켜보는 담당. zsh와 PowerShell이 아니면 nil
 	pen      uv.Style  // 다음에 출력할 글자의 색과 모양
 	held     []byte    // 도중에 끊긴 신호. 나머지가 오면 이어서 적는다
 	last     []byte    // 지난 출력의 마지막 글자. 영어면 nil이다
@@ -71,13 +71,14 @@ func New(width, height int, directory string, hooks Hooks) (*Pane, error) {
 	key := rand.Text()
 	var record *recorder
 	if filepath.Base(shell.Path) == "zsh" && hooks.Zsh != "" {
-		record = newRecorder(screen)
+		record = newRecorder(screen, false)
 		shell.Env = append(shell.Env, record.env(hooks)...)
 		shell.Env = append(shell.Env, message.PaneKey+"="+key)
 	}
-	if name := strings.ToLower(filepath.Base(shell.Path)); (name == "pwsh.exe" || name == "powershell.exe") && hooks.Claude != "" {
+	if name := strings.ToLower(filepath.Base(shell.Path)); name == "pwsh.exe" || name == "powershell.exe" {
+		record = newRecorder(screen, true)
 		shell.Args = append(shell.Args, "-NoExit", "-Command", powershellHooks)
-		shell.Env = append(shell.Env, "EXGO_CLAUDE="+hooks.Claude, "EXGO_HOOK="+hooks.Hook, message.PaneKey+"="+key)
+		shell.Env = append(shell.Env, "EXGO_SECRET="+record.secret, "EXGO_CLAUDE="+hooks.Claude, "EXGO_HOOK="+hooks.Hook, message.PaneKey+"="+key)
 	}
 	terminal, err := startTerminal(shell, width, height)
 	if err != nil {
@@ -137,9 +138,9 @@ func (p *Pane) Stop() (unsaved []*history.Command) {
 }
 
 // Records는 이 칸의 명령이 기록되는지 알려 준다. zsh만 기록한다.
-func (p *Pane) Records() bool { return p.recorder != nil }
+func (p *Pane) Records() bool { return p.recorder != nil && !p.recorder.watching }
 
-// Running은 이 칸에서 명령이 실행 중인지 알려 준다. 기록하지 않는 명령(zsh가 아니거나 빈칸으로 시작한 명령)은 알 수 없다.
+// Running은 이 칸에서 명령이 실행 중인지 알려 준다. zsh와 PowerShell에서 실행한 명령만 알 수 있고, zsh에서 빈칸으로 시작한 명령은 알 수 없다.
 func (p *Pane) Running() bool { return p.recorder != nil && p.recorder.running != nil }
 
 // Command는 실행 중인 명령이다. 없거나 알 수 없으면 비어 있다.
@@ -172,7 +173,7 @@ func (p *Pane) Prepared() (keys []byte) {
 
 // Talk는 이 칸의 Claude가 어떤 대화를 나누는지 적어 둔다. 시크릿 모드에서는 적지 않는다.
 func (p *Pane) Talk(conversation string) {
-	if p.Running() && !p.Private() {
+	if p.Records() && p.Running() && !p.Private() {
 		p.conversation, p.talking = conversation, p.recorder.running
 	}
 }
@@ -191,7 +192,7 @@ func (p *Pane) Private() bool { return p.recorder != nil && p.recorder.private }
 // SetPrivate은 시크릿 모드를 켜고 끈다. 켜면 그 순간부터 하는 일을 저장하지 않는다.
 // 이미 실행 중이던 명령은 켜기 전까지의 출력만 저장한다. 기록하지 않는 칸에서는 아무 일도 하지 않는다.
 func (p *Pane) SetPrivate(on bool) {
-	if p.recorder == nil {
+	if !p.Records() {
 		return
 	}
 	if on {
@@ -239,7 +240,12 @@ func (p *Pane) WheelKeys(lines int) []byte {
 }
 
 // Folder는 셸이 지금 있는 폴더다. 셸이 끝났으면 빈 글자를 돌려준다.
-func (p *Pane) Folder() string { return p.terminal.folder() }
+func (p *Pane) Folder() string {
+	if p.recorder != nil && p.recorder.folder != "" {
+		return p.recorder.folder
+	}
+	return p.terminal.folder()
+}
 
 // Place는 칸을 창의 x열 y줄에 놓고 크기를 맞춘다.
 func (p *Pane) Place(x, y, width, height int) {
