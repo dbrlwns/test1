@@ -164,7 +164,7 @@ turns      id, session_id, conversation_id, prompt_id, directory,
 
 ### 데스크톱 앱 **[확정]**
 
-2026-12-31에 첫 판을 만들었어요. Wails와 xterm.js를 쓰고, 맥에서만 돌아가요. 윈도우 앱은 `feat/windows-app` 브랜치에서 만들고 있고, 셸과 Claude, Claude 대화 기록까지 돼요([windows.md](windows.md)).
+2026-12-31에 첫 판을 만들었어요. Wails와 xterm.js를 쓰고, 맥에서만 돌아가요. 윈도우 앱은 `feat/windows-app` 브랜치에서 만들고 있고, 셸과 Claude, 기록까지 돼요. 윈도우에서는 **[확정]** 명령의 출력과 종료 코드를 빼고, 입력한 명령만 저장해요([windows.md](windows.md)).
 
 - 터미널 판은 그대로 두고 함께 써요. 서버가 하나라서 둘을 오가며 같은 셸을 볼 수 있어요.
 - Electron은 고르지 않았어요. 한글 입력이 처음부터 되지만 앱이 커져요. Wails에서 깨지는 한글은 앱 안에서 고쳤어요.

@@ -42,8 +42,6 @@ const (
 	secretGuide = "시크릿: exGo에는 저장하지 않아요. Claude와 셸이 따로 남기는 기록은 그대로예요."
 	// greeting은 Claude 대화를 처음 기록하게 됐을 때 한 번 나온다.
 	greeting = "명령과 Claude 대화를 이 컴퓨터에만 저장해요. 보려면 Ctrl+B 떼고 /"
-	// talkGreeting은 명령을 기록하지 않는 윈도우에서 대신 나온다.
-	talkGreeting = "Claude 대화를 이 컴퓨터에만 저장해요. 보려면 Ctrl+B 떼고 /"
 	// unavailableGreeting은 기록 파일을 열지 못한 채 켜졌을 때 나온다.
 	unavailableGreeting = "기록 파일을 열지 못해서, 기록하지 않고 켰어요. 이유는 Ctrl+B 떼고 /"
 )
@@ -129,9 +127,6 @@ func (a *app) startRecording(dir string) (err error) {
 	}
 	if a.greeting == "" && records.NewTurns {
 		a.greeting = greeting
-		if windows {
-			a.greeting = talkGreeting
-		}
 	}
 	return nil
 }
@@ -155,7 +150,7 @@ func (a *app) watch(p *pane.Pane, directory string) {
 		n, err := p.Read(buf)
 		a.mu.Lock()
 		commands := p.Update(buf[:n])
-		if (p.Alert == alertWaiting || p.Alert == alertWorking) && p.RecordsCommands() && !p.Running() {
+		if (p.Alert == alertWaiting || p.Alert == alertWorking) && p.RecordsOutput() && !p.Running() {
 			setAlert(p, "", "") // Claude가 꺼졌다. PowerShell에서는 hooks.ps1이 Closed로 알려 준다
 		}
 		a.feed(p, buf[:n])
@@ -788,6 +783,9 @@ func (a *app) doAgain(e history.Entry) (later func(), problem string) {
 		}
 	} else {
 		command, directory = e.Command.Text, e.Command.Directory
+		if strings.Contains(command, "\n") && !p.RecordsOutput() { // PowerShell에 적으면 줄마다 바로 실행된다
+			return nil, "여러 줄 명령은 적어 둘 수 없어요. 복사해서 쓰세요."
+		}
 	}
 
 	if e.Turn != nil || !p.AtPrompt() { // 하던 일이 있는 칸은 건드리지 않는다

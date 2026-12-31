@@ -137,11 +137,11 @@ func (p *Pane) Stop() (unsaved []*history.Command) {
 	return p.Update(nil)
 }
 
-// Records는 이 칸에서 한 일이 기록되는지 알려 준다. zsh는 명령과 Claude 대화를, PowerShell은 Claude 대화만 기록한다.
+// Records는 이 칸에서 한 일이 기록되는지 알려 준다. zsh는 명령과 Claude 대화를, PowerShell은 명령의 출력을 뺀 나머지를 기록한다.
 func (p *Pane) Records() bool { return p.recorder != nil }
 
-// RecordsCommands는 이 칸의 명령도 기록되는지 알려 준다. zsh만 기록한다.
-func (p *Pane) RecordsCommands() bool { return p.recorder != nil && !p.recorder.watching }
+// RecordsOutput은 명령의 출력과 종료 코드도 기록되는지 알려 준다. zsh만 기록한다.
+func (p *Pane) RecordsOutput() bool { return p.recorder != nil && !p.recorder.watching }
 
 // Running은 이 칸에서 명령이 실행 중인지 알려 준다. zsh와 PowerShell에서 실행한 명령만 알 수 있고, zsh에서 빈칸으로 시작한 명령은 알 수 없다.
 func (p *Pane) Running() bool { return p.recorder != nil && p.recorder.running != nil }
@@ -278,7 +278,7 @@ func (p *Pane) Place(x, y, width, height int) {
 // 줄 수만큼 올라가서 다시 그리는데, 그 전에 화면 표가 긴 프롬프트를 여러 줄로 나누면 조각이 남는다.
 func (p *Pane) erasePrompt() {
 	screen := p.Screen
-	if !p.RecordsCommands() || !p.AtPrompt() { // PowerShell의 화면은 윈도우의 가짜 터미널이 다시 그린다
+	if !p.RecordsOutput() || !p.AtPrompt() { // PowerShell의 화면은 윈도우의 가짜 터미널이 다시 그린다
 		return
 	}
 	cursor := screen.CursorPosition().Y

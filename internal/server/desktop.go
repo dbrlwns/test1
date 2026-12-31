@@ -132,7 +132,7 @@ func (a *app) state() *message.State {
 		alert, status := t.alert()
 		tab := message.Tab{Name: t.name(), Alert: alert, Status: status, Focus: t.focus, Stacked: t.stacked, Ratio: t.ratio, Zoomed: t.zoomed}
 		for _, p := range t.panes {
-			tab.Panes = append(tab.Panes, message.PaneState{Key: p.Key, Alert: p.Alert, Status: p.Status, Private: p.Private(), Records: p.Records(), Commands: p.RecordsCommands()})
+			tab.Panes = append(tab.Panes, message.PaneState{Key: p.Key, Alert: p.Alert, Status: p.Status, Private: p.Private(), Records: p.Records()})
 		}
 		s.Tabs = append(s.Tabs, tab)
 	}

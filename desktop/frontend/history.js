@@ -16,6 +16,7 @@ export const isOpen = () => !$("history").hidden;
 
 export function setup(onClose) {
   closed = onClose;
+  if (windows) $("word").placeholder = $("word").placeholder.replace("출력, ", ""); // 윈도우에서는 명령의 출력을 저장하지 않는다
   $("views").prepend(...views.map((name, i) => button(name, () => { session = null; show(i); })));
   $("views").addEventListener("mousedown", (event) => event.preventDefault()); // 옆의 Tab 표시를 눌러도 찾는 칸이 키를 계속 받는다
   // 기록이 많으면 찾는 데 시간이 걸려서, 글자를 칠 때마다 찾지 않고 Enter를 누르면 찾는다.
@@ -74,7 +75,7 @@ export function found(result) {
   $("size").textContent = result.size && `기록 파일 ${result.size}`;
   chosen = session ? Math.max(rows.findIndex((r) => r.title === session.title && r.time === session.time), 0) : Math.min(chosen, Math.max(rows.length - 1, 0));
   $("rows").replaceChildren(...rows.map(line));
-  if (!rows.length) $("rows").append(element("li", "empty", problem || (session || searched ? "찾은 기록이 없어요." : `아직 기록이 없어요. 칸에서 ${windows ? "" : "명령을 실행하거나 "}Claude에게 물어보면 여기에 쌓여요.`)));
+  if (!rows.length) $("rows").append(element("li", "empty", problem || (session || searched ? "찾은 기록이 없어요." : "아직 기록이 없어요. 칸에서 명령을 실행하거나 Claude에게 물어보면 여기에 쌓여요.")));
   choose(chosen);
 }
 
@@ -172,7 +173,7 @@ function copy() {
   if (!record) return;
   const row = rows[chosen];
   // 대화는 질문 뒤에 답변이 이어진다. 답변만 복사한다.
-  const text = row.kind === "turn" ? record.text.slice(`❯ ${row.title}\n\n`.length) : record.text;
+  const text = row.kind === "turn" ? record.text.slice(`❯ ${row.title}\n\n`.length) : windows ? row.title : record.text;
   send("copy", { text });
   actions("복사했어요.");
 }

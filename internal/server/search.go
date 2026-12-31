@@ -3,6 +3,7 @@ package server
 import (
 	"fmt"
 	"path/filepath"
+	"runtime"
 	"slices"
 	"strings"
 	"unicode"
@@ -278,6 +279,12 @@ func (s *search) read(e history.Entry) (string, error) {
 	}
 	switch {
 	case output != "":
+	case !savesOutput:
+		c := e.Command
+		output = fmt.Sprintf("폴더  %s\n시작  %s", c.Directory, c.StartedAt.Format("2006-01-02 15:04:05"))
+		if !c.EndedAt.IsZero() {
+			output += "\n끝    " + c.EndedAt.Format("2006-01-02 15:04:05")
+		}
 	case e.Command.Running():
 		output = "(아직 실행 중이에요. 출력은 끝난 뒤에 저장돼요)"
 	default:
@@ -441,6 +448,9 @@ func (s *search) drawOutput(cols, rows int) (lines []string) {
 	return lines
 }
 
+// savesOutput은 명령의 출력과 종료 코드도 저장하는지 알려 준다. 윈도우에서는 입력한 명령만 저장하므로, 성공했는지 알 수 없다.
+const savesOutput = runtime.GOOS != "windows"
+
 func result(e history.Entry) string {
 	if e.Turn != nil {
 		if e.Turn.AnsweredAt.IsZero() {
@@ -452,6 +462,8 @@ func result(e history.Entry) string {
 	switch {
 	case c.Running():
 		return "실행 중"
+	case !c.Exited && !savesOutput:
+		return "끝남"
 	case !c.Exited:
 		return "중단됨"
 	case c.ExitCode == 0:

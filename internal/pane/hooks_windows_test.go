@@ -7,9 +7,11 @@ import (
 	"sync"
 	"testing"
 	"time"
+
+	"exgo/internal/history"
 )
 
-// PowerShell이 옮겨 간 폴더와 실행 중인 명령을 알려 줘야 한다. 기록은 하지 않는다.
+// PowerShell이 옮겨 간 폴더와 실행 중인 명령을 알려 줘야 한다. 출력은 기록하지 않는다.
 func TestPowerShellHooks(t *testing.T) {
 	home := t.TempDir()
 	other := filepath.Join(home, "한글 폴더's")
@@ -22,7 +24,7 @@ func TestPowerShellHooks(t *testing.T) {
 		t.Fatal(err)
 	}
 	var mu sync.Mutex
-	saved := 0
+	var saved []history.Command
 	done := make(chan struct{})
 	go func() {
 		defer close(done)
@@ -30,7 +32,9 @@ func TestPowerShellHooks(t *testing.T) {
 		for {
 			n, err := p.Read(buf)
 			mu.Lock()
-			saved += len(p.Update(buf[:n]))
+			for _, c := range p.Update(buf[:n]) {
+				saved = append(saved, *c)
+			}
 			mu.Unlock()
 			if err != nil {
 				p.Close()
@@ -69,9 +73,24 @@ func TestPowerShellHooks(t *testing.T) {
 	p.Write([]byte("\r"))
 	p.Write([]byte("[string]$env:EXGO_SECRET + 'none'; [Console]::Write([char]27 + ']7717;fake;start;YQ==;YQ==' + [char]7)\r"))
 	wait("비밀값은 지워지고, 흉내 낸 표시는 무시해야 한다", func() bool { return strings.Contains(p.Screen.String(), "\nnone") && idle(other)() })
+	p.Write([]byte(" echo secret; Start-Sleep 1\r")) // 빈칸으로 시작했다
+	wait("기록하지 않아도 실행 중인 것은 알아야 한다", func() bool { return p.Running() })
+	wait("끝나야 한다", idle(other))
 	mu.Lock()
-	if saved != 0 || !p.Records() || p.RecordsCommands() {
-		t.Errorf("명령은 기록하지 않아야 하는데 저장할 명령이 %d개, Records %v, RecordsCommands %v", saved, p.Records(), p.RecordsCommands())
+	var texts []string
+	for i, c := range saved { // 시작할 때와 끝날 때 두 번 온다
+		if c.Output != "" || c.Exited || c.Directory == "" || c.EndedAt.IsZero() != (i%2 == 0) {
+			t.Errorf("%d번째로 저장할 명령이 %+v", i, c)
+		}
+		if i%2 == 0 {
+			texts = append(texts, c.Text)
+		}
+	}
+	if all := strings.Join(texts, "|"); len(texts) != 5 || !strings.HasPrefix(all, `cd *폴더*|cd HKLM:\|Start-Sleep 2;`) || strings.Contains(all, "secret") {
+		t.Errorf("저장할 명령이 %q", texts)
+	}
+	if !p.Records() || p.RecordsOutput() {
+		t.Errorf("Records %v, RecordsOutput %v", p.Records(), p.RecordsOutput())
 	}
 	p.Prepare("echo a\recho b")
 	if keys := p.Prepared(); keys != nil {

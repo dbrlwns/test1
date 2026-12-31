@@ -4,6 +4,7 @@ import (
 	"strings"
 	"testing"
 
+	"exgo/internal/history"
 	"exgo/internal/message"
 )
 
@@ -59,7 +60,7 @@ func TestPowerShellPane(t *testing.T) {
 func TestPowerShellTalk(t *testing.T) {
 	dir, folder := t.TempDir(), t.TempDir()
 	a := startOne(t, dir, "", 80)
-	if a.history == nil || a.greeting != talkGreeting {
+	if a.history == nil || a.greeting != greeting {
 		t.Fatalf("기록 파일을 열어야 하는데 오류 %v, 인사 %q", a.unavailable, a.greeting)
 	}
 	a.mu.Lock()
@@ -109,5 +110,71 @@ func TestPowerShellTalk(t *testing.T) {
 	d.do(message.Action{Do: "delete", Search: 1, Number: 0})
 	if rows := find(""); len(rows) != 0 {
 		t.Errorf("지운 대화가 남아 있다: %+v", rows)
+	}
+}
+
+// 입력한 명령을 저장하고, 출력은 저장하지 않는다. 시크릿 모드이거나 빈칸으로 시작한 명령은 남지 않아야 한다.
+func TestPowerShellCommands(t *testing.T) {
+	a := startOne(t, t.TempDir(), "", 80)
+	a.mu.Lock()
+	a.desktop = true
+	a.startFeeds()
+	p := a.active.panes[0]
+	a.mu.Unlock()
+	d := desk{app: a}
+	idle := func() bool {
+		a.mu.Lock()
+		defer a.mu.Unlock()
+		return p.AtPrompt() && !p.Running()
+	}
+	run := func(text, shows string) {
+		t.Helper()
+		waitFor(t, "입력을 기다려야 한다", idle)
+		d.do(message.Action{Do: "input", Pane: p.Key, Text: text + "\r"})
+		waitFor(t, text+"의 출력이 나와야 한다", func() bool {
+			a.mu.Lock()
+			defer a.mu.Unlock()
+			return strings.Contains(p.Screen.String(), shows)
+		})
+		waitFor(t, text+"가 끝나야 한다", idle)
+	}
+	find := func(word string) []message.Row {
+		t.Helper()
+		found := d.do(message.Action{Do: "find", Text: word, Search: 1}).Found
+		if found.Error != "" {
+			t.Fatal(found.Error)
+		}
+		return found.Rows
+	}
+	run("echo out$(1+1)put", "out2put")
+	run(" echo hid$(1+2)den", "hid3den")
+	d.do(message.Action{Do: "secret"})
+	run("echo sec$(1+3)ret", "sec4ret")
+	d.do(message.Action{Do: "secret"})
+	run("echo la$(2+3)st", "la5st")
+	waitFor(t, "두 명령이 끝난 것으로 남아야 한다", func() bool { rows := find(""); return len(rows) == 2 && rows[0].Result == "끝남" })
+	rows := find("")
+	if rows[0].Title != "echo la$(2+3)st" || rows[1].Title != "echo out$(1+1)put" || rows[0].Kind != "command" || rows[0].Failed {
+		t.Errorf("저장한 명령이 %+v", rows)
+	}
+	if rows := find("out2put"); len(rows) != 0 {
+		t.Errorf("출력은 저장하지 않아야 하는데 %+v", rows)
+	}
+	if rows := find("OUT$("); len(rows) != 1 {
+		t.Fatalf("명령에서 찾아야 하는데 %+v", rows)
+	}
+	if r := d.do(message.Action{Do: "read", Search: 1}).Record; !strings.Contains(r.Text, "폴더  ") || !strings.Contains(r.Text, "시작  ") || strings.Contains(r.Text, "출력") {
+		t.Errorf("폴더와 시각을 보여 줘야 하는데 %q", r.Text)
+	}
+	if r := d.do(message.Action{Do: "again", Search: 1}).Record; !r.Close {
+		t.Fatalf("다시 쓸 수 있어야 하는데 %+v", r)
+	}
+	waitFor(t, "지금 칸의 프롬프트에 적기만 해야 한다", func() bool {
+		a.mu.Lock()
+		defer a.mu.Unlock()
+		return len(a.tabs) == 1 && strings.Count(p.Screen.String(), "echo out$(1+1)put") == 2 && strings.Count(p.Screen.String(), "out2put") == 1
+	})
+	if _, problem := a.doAgain(history.Entry{Command: &history.Command{Text: "echo a\necho b"}}); problem == "" {
+		t.Error("여러 줄 명령은 적지 않고 이유를 알려야 한다")
 	}
 }

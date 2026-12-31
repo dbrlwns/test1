@@ -102,7 +102,13 @@ func (r *recorder) mark(data []byte) bool {
 		if err1 == nil && err2 == nil {
 			r.waiting = false
 			r.running = &history.Command{Text: string(text), Directory: string(directory), StartedAt: time.Now()}
-			r.hidden, r.kept = r.private || r.watching, nil
+			r.hidden, r.kept = r.private, nil
+			if r.watching {
+				r.kept = new(string) // 출력은 저장하지 않는다
+				if strings.HasPrefix(r.running.Text, " ") {
+					r.hidden = true // 빈칸으로 시작한 명령은 기록하지 않는다. 그래도 닫기 전에 물어봐야 해서 실행 중인 것은 안다
+				}
+			}
 			if !r.hidden {
 				r.unsaved = append(r.unsaved, r.running)
 			}
@@ -138,7 +144,7 @@ func (r *recorder) end() {
 // keep은 실행 중인 명령의 출력을 지금까지 나온 것으로 정한다. 이미 정했으면 바꾸지 않는다.
 // 명령의 내용은 다른 고루틴이 저장하는 중일 수 있어서 여기서 고치지 않고, 끝날 때 end가 적는다.
 func (r *recorder) keep() {
-	if r.running != nil && r.kept == nil && !r.hidden {
+	if r.running != nil && r.kept == nil {
 		output := r.output()
 		r.kept = &output
 	}

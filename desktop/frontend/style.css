@@ -115,12 +115,12 @@ section[role] { position: fixed; inset: 0; z-index: 30; display: flex; justify-c
 #rows li { padding: 6px 10px; border-radius: 7px; }
 #rows li[aria-selected="true"] { background: color-mix(in srgb, var(--accent) 24%, transparent); }
 #rows b { display: block; font-weight: 500; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-#rows li[data-kind="command"] b { font-family: ui-monospace, Menlo, monospace; font-size: 12px; }
+#rows li[data-kind="command"] b { font-family: ui-monospace, Menlo, "Cascadia Mono", Consolas, "Malgun Gothic", monospace; font-size: 12px; }
 #rows small { color: var(--muted); display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 #rows .failed { color: var(--fail); }
 #rows .empty { color: var(--muted); }
 #record { padding: 14px 18px; overflow: auto; white-space: pre-wrap; overflow-wrap: anywhere; user-select: text; -webkit-user-select: text; cursor: text; }
-#record.output { font: 12px/1.5 ui-monospace, Menlo, monospace; }
+#record.output { font: 12px/1.5 ui-monospace, Menlo, "Cascadia Mono", Consolas, "Malgun Gothic", monospace; }
 #record mark { background: color-mix(in srgb, var(--wait) 45%, transparent); color: inherit; }
 #actions { display: flex; align-items: center; gap: 4px; min-height: 44px; padding: 0 10px; border-top: 1px solid var(--line); }
 #actions p { flex: 1; margin: 0 6px; color: var(--muted); }
