@@ -3,6 +3,7 @@ package server
 import (
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 
@@ -315,4 +316,81 @@ func TestClaudeStatus(t *testing.T) {
 	hear(message.Asked, "")
 	hear(message.Closed, "")
 	check("Claude가 꺼지면", "", "")
+}
+
+// 사용자가 지은 이름과 색은 앱과 탭 줄에 보이고, 서버가 꺼졌다 켜져도 남아야 한다. 윈도우에서도 돈다.
+func TestTabDress(t *testing.T) {
+	dir := t.TempDir()
+	a := startOne(t, dir, "/bin/sh", 80)
+	a.mu.Lock()
+	a.desktop = true
+	a.startFeeds()
+	key := a.active.panes[0].Key
+	a.mu.Unlock()
+	d := desk{app: a}
+	dress := func(title, color string) message.Tab {
+		d.do(message.Action{Do: "dress", Pane: key, Text: title, Color: color})
+		a.mu.Lock()
+		defer a.mu.Unlock()
+		return a.state().Tabs[0]
+	}
+	auto := dress("", "").Name
+	if auto == "" {
+		t.Fatal("저절로 정한 이름이 있어야 한다")
+	}
+	if tab := dress(strings.Repeat("가", 50), "pink"); tab.Title != strings.Repeat("가", maxTitle) || tab.Color != "" {
+		t.Errorf("긴 이름은 자르고 모르는 색은 쓰지 않아야 하는데 %+v", tab)
+	}
+	if tab := dress("  서버 \x1b[31m\n배포 ", "red"); tab.Title != "서버 [31m배포" || tab.Color != "red" || tab.Name != auto {
+		t.Errorf("보이지 않는 글자를 빼야 하는데 %+v", tab)
+	}
+	d.do(message.Action{Do: "dress", Pane: "없는 칸", Text: "x"})
+	if line := ansi.Strip(a.tabLine()); !strings.Contains(line, "서버 [31m배포") {
+		t.Errorf("탭 줄이 %q", line)
+	}
+
+	a.saveLayout()
+	saved, ok := readLayout(dir)
+	if !ok || saved.Tabs[0].Title != "서버 [31m배포" || saved.Tabs[0].Color != "red" {
+		t.Fatalf("적어 둔 배치가 %+v", saved)
+	}
+	other := t.TempDir()
+	text, err := os.ReadFile(layoutPath(dir))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(layoutPath(other), text, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	b := startOne(t, other, "/bin/sh", 80)
+	if b.tabs[0].title != "서버 [31m배포" || b.tabs[0].color != "red" {
+		t.Errorf("되살린 탭이 %q %q", b.tabs[0].title, b.tabs[0].color)
+	}
+	if tab := dress("", ""); tab.Title != "" || tab.Color != "" {
+		t.Errorf("비우면 원래대로 돌아가야 하는데 %+v", tab)
+	}
+}
+
+// 새 탭의 색은 저절로 정해지고, 다른 탭과 되도록 겹치지 않아야 한다.
+func TestNewColor(t *testing.T) {
+	firsts := map[string]bool{}
+	for range 200 {
+		var tabs []*tab
+		used := map[string]int{}
+		for i := range maxTabs {
+			color := newColor(tabs)
+			if !slices.Contains(tabColors, color) || used[color] > i/len(tabColors) {
+				t.Fatalf("%d번째 탭의 색이 %q인데 지금까지 %v", i+1, color, used)
+			}
+			used[color]++
+			tabs = append(tabs, &tab{color: color})
+			firsts[tabs[0].color] = true
+		}
+	}
+	if len(firsts) != len(tabColors) {
+		t.Errorf("첫 탭의 색도 무작위여야 하는데 %v만 나왔다", firsts)
+	}
+	if color := newColor([]*tab{{}, {}, {color: "red"}}); color == "red" {
+		t.Error("색이 없는 탭은 세지 않고, 쓰고 있는 색은 피해야 한다")
+	}
 }

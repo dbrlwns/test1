@@ -34,6 +34,8 @@ type savedTab struct {
 	Stacked bool        `json:"stacked"`
 	Ratio   float64     `json:"ratio"`
 	Zoomed  bool        `json:"zoomed"`
+	Title   string      `json:"title,omitempty"` // 사용자가 지은 이름과 고른 색
+	Color   string      `json:"color,omitempty"`
 }
 
 // savedPane은 칸 하나다. 시크릿 모드인 칸은 시크릿이라는 것만 적고, 폴더와 대화는 비워 둔다.
@@ -58,7 +60,7 @@ func (a *app) saveLayout() {
 		if t == a.active {
 			saved.Active = i
 		}
-		tab := savedTab{Focus: t.focus, Stacked: t.stacked, Ratio: t.ratio, Zoomed: t.zoomed}
+		tab := savedTab{Focus: t.focus, Stacked: t.stacked, Ratio: t.ratio, Zoomed: t.zoomed, Title: t.title, Color: t.color}
 		for _, p := range t.panes {
 			if p.Private() {
 				tab.Panes = append(tab.Panes, savedPane{Private: true})
@@ -122,6 +124,7 @@ func (a *app) restore(saved savedLayout) error {
 	resuming := false
 	for _, s := range saved.Tabs {
 		t := &tab{focus: s.Focus, stacked: s.Stacked, ratio: s.Ratio, zoomed: s.Zoomed && len(s.Panes) == maxPanes}
+		t.dress(s.Title, s.Color)
 		for _, sp := range s.Panes {
 			folder := sp.Folder
 			if folder == "" {

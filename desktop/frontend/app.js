@@ -41,7 +41,7 @@ function run(name) {
 // commands는 메뉴(desktop/main.go의 menu)에서 고른 일 중에 서버에 바로 넘기지 않는 것이다.
 const commands = {
   history: () => (history.isOpen() ? history.close() : history.open()),
-  settings: () => settings.open(active()?.name ?? ""),
+  settings: () => settings.open(),
   guide: () => ($("guide").hidden ? openGuide() : closeGuide()),
   bigger: () => change({ fontSize: choice.fontSize + 1 }),
   smaller: () => change({ fontSize: choice.fontSize - 1 }),
@@ -64,6 +64,7 @@ function render(next) {
   state = next;
   $("tabs").replaceChildren(...state.tabs.map(tabButton));
   fitTabs();
+  settings.follow(active());
   const before = document.activeElement;
 
   const alive = new Set(state.tabs.flatMap((tab) => tab.panes.map((p) => p.key)));
@@ -126,8 +127,9 @@ function tabButton(tab, i) {
   button.className = "tab";
   button.dataset.alert = tab.alert;
   button.setAttribute("aria-selected", String(i === state.active));
-  button.title = `${tab.name} ${label(`⌘${i + 1}`)}${tab.status && ` · Claude: ${tab.status}`}`;
-  button.append(Object.assign(document.createElement("span"), { textContent: tab.name }));
+  button.dataset.color = tab.color;
+  button.title = `${tab.title && `${tab.title} · `}${tab.name} ${label(`⌘${i + 1}`)}${tab.status && ` · Claude: ${tab.status}`}`;
+  button.append(Object.assign(document.createElement("span"), { textContent: tab.title || tab.name }));
   if (tab.status) button.append(Object.assign(document.createElement("span"), { className: "status", textContent: tab.status }));
   onPress(button, () => send("tab", { number: i + 1 }));
   return button;

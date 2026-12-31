@@ -35,7 +35,15 @@ kbd { font: inherit; color: var(--muted); }
 #frame #closeWindow:hover { background: #c42b1c; color: #fff; }
 #bar button, #bar .tab { --wails-draggable: no-drag; }
 #tabs { display: flex; gap: 2px; min-width: 0; }
-.tab { display: flex; align-items: center; gap: 7px; min-width: 0; max-width: 20em; padding: 4px 12px; color: var(--muted); }
+/* 탭의 색. 점은 Claude의 상태를 나타내서, 색은 아래에 줄로 긋는다. 이름은 server/tab.go의 tabColors와 같다. */
+[data-color="red"] { --color: var(--fail); }
+[data-color="orange"] { --color: var(--wait); }
+[data-color="green"] { --color: var(--done); }
+[data-color="blue"] { --color: var(--accent); }
+[data-color="purple"] { --color: #bd93c7; }
+:root[data-theme="light"] [data-color="purple"] { --color: #864a96; }
+.tab:not([data-color=""])::after { content: ""; position: absolute; inset: auto 8px 1px; height: 2px; border-radius: 1px; background: var(--color); }
+.tab { position: relative; display: flex; align-items: center; gap: 7px; min-width: 0; max-width: 20em; padding: 4px 12px; color: var(--muted); }
 .tab span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .tab[aria-selected="true"] { background: var(--ground); color: var(--text); }
 .tab::before { content: ""; width: 7px; height: 7px; border-radius: 50%; flex: none; display: none; }
@@ -96,12 +104,11 @@ section[role] { position: fixed; inset: 0; z-index: 30; display: flex; justify-c
 #settings .card { width: min(400px, calc(100% - 48px)); max-height: calc(100% - 48px); overflow-y: auto; }
 #settings fieldset { display: grid; gap: 10px; margin: 0; padding: 12px 0 0; border: 0; border-top: 1px solid var(--line); }
 #settings legend { float: left; margin-bottom: 2px; padding: 0; font-size: 12px; color: var(--muted); } /* float가 아니면 위의 선 위에 걸쳐 그려진다 */
-#settings legend small { margin-left: 6px; padding: 1px 7px; border-radius: 99px; border: 1px solid var(--line); }
-#settings fieldset:disabled label, #settings fieldset:disabled .line { opacity: .5; }
 #settings .line { display: flex; justify-content: space-between; align-items: center; }
 #settings [type="checkbox"] { width: 16px; height: 16px; margin: 0; accent-color: var(--accent); }
 #tabColor { display: flex; gap: 8px; }
 #tabColor button { width: 20px; height: 20px; padding: 0; border-radius: 50%; background: var(--color, transparent); }
+#tabColor [aria-checked="true"] { outline: 2px solid var(--text); outline-offset: 2px; }
 #guide .card { width: min(780px, calc(100% - 48px)); max-height: calc(100% - 48px); overflow-y: auto; outline: 0; }
 [data-system="windows"] #guide .card { width: min(960px, calc(100% - 48px)); }
 .card header { display: flex; justify-content: space-between; align-items: center; }

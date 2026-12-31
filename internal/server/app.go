@@ -235,7 +235,7 @@ func (a *app) hearClaude(news *message.Claude) {
 		setAlert(p, "", "")
 	}
 	if happened != "" && a.desktop {
-		a.news = append(a.news, message.News{Pane: p.Key, Tab: t.name(), Text: "Claude가 " + happened, Waiting: news.Event != message.Answered})
+		a.news = append(a.news, message.News{Pane: p.Key, Tab: t.label(), Text: "Claude가 " + happened, Waiting: news.Event != message.Answered})
 	}
 	if happened != "" && !seen && a.notice == "" {
 		number := slices.Index(a.tabs, t) + 1

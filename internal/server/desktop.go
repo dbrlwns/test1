@@ -130,7 +130,7 @@ func (a *app) state() *message.State {
 	}
 	for _, t := range a.tabs {
 		alert, status := t.alert()
-		tab := message.Tab{Name: t.name(), Alert: alert, Status: status, Focus: t.focus, Stacked: t.stacked, Ratio: t.ratio, Zoomed: t.zoomed}
+		tab := message.Tab{Name: t.name(), Title: t.title, Color: t.color, Alert: alert, Status: status, Focus: t.focus, Stacked: t.stacked, Ratio: t.ratio, Zoomed: t.zoomed}
 		for _, p := range t.panes {
 			tab.Panes = append(tab.Panes, message.PaneState{Key: p.Key, Alert: p.Alert, Status: p.Status, Private: p.Private(), Records: p.Records()})
 		}
@@ -228,6 +228,13 @@ func (d *desk) do(m message.Action) *message.Update {
 		a.toggleSecret()
 	case "close":
 		d.asked = a.closePane(asked)
+	case "dress":
+		a.mu.Lock()
+		if t, _ := a.find(m.Pane); t != nil {
+			t.dress(m.Text, m.Color)
+		}
+		a.mu.Unlock()
+		a.requestDraw()
 	case "ratio":
 		a.mu.Lock()
 		if a.active != nil && m.Ratio >= 0 && m.Ratio <= 1 {

@@ -166,7 +166,7 @@ open ~/Desktop/exGo/desktop/build/exGo.app
 | ⌘F | 기록 찾기. Enter로 대화를 잇거나 명령을 다시 써요 |
 | ⇧⌘P | 시크릿 모드 |
 | ⌘+ ⌘- ⌘0 | 글자 크기. 터미널과 함께 탭 줄, 기록, 안내의 글자도 바뀌어요 |
-| ⌘, | 설정. 글꼴, 줄 간격, 커서, 밝기, 여백을 골라요 |
+| ⌘, | 설정. 글꼴, 줄 간격, 커서, 밝기, 여백을 고르고, 지금 탭에 이름과 색을 붙여요 |
 | ⌘/ | 단축키 안내. 탭 줄 오른쪽의 키보드 그림을 눌러도 열려요 |
 
 글자를 끌어서 고르면 바로 복사되고, 주소는 ⌘를 누른 채 누르면 열려요. 앱에서는 Ctrl+B를 쓰지 않아서, 누르면 셸로 들어가요.
@@ -382,7 +382,7 @@ SQLite는 보통 지운 글자를 파일 안에 그대로 남겨 두고 "빈자�
 | 탭과 칸을 만들고 없애기 | `server/tab.go`의 `openTab`, `addPane`, `remove`, `server/app.go`의 `closePane` |
 | 칸의 배치 바꾸기 | `server/tab.go`의 `places`, `layout`, 그리기는 `server/app.go`의 `frame` |
 | 칸의 크기 조절 바꾸기 | `server/tab.go`의 `enlarge`, `equalize`, 키는 `server/app.go`의 `resizeKey` |
-| 탭 줄과 Claude 표시 바꾸기 | `server/tab.go`의 `tabLine`, `name`, 표시를 붙이는 곳은 `server/app.go`의 `hearClaude`, 대답하면 바꾸는 곳은 `server/tab.go`의 `answer`, 앱의 탭은 `frontend/app.js`의 `tabButton` |
+| 탭 줄과 Claude 표시 바꾸기 | `server/tab.go`의 `tabLine`, `name`, 사용자가 지은 이름과 색은 `dress`, 표시를 붙이는 곳은 `server/app.go`의 `hearClaude`, 대답하면 바꾸는 곳은 `server/tab.go`의 `answer`, 앱의 탭은 `frontend/app.js`의 `tabButton` |
 | 안내 줄의 글자 바꾸기 | `server/app.go`의 `label`, `commandGuide`, `resizeGuide`, `scrollHelp` |
 | 올려 보기 바꾸기 | `pane/scroll.go`. 키는 `server/app.go`의 `scrollKey`, 복사는 `copyText` |
 | 마우스 바꾸기 | `server/mouse.go`. 누르면 `push`, 끌면 `drag`, 휠은 `roll`. 고른 글자를 정하는 곳은 `pane/scroll.go`의 `selected` |

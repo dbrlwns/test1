@@ -1,8 +1,10 @@
 package server
 
 import (
+	"cmp"
 	"fmt"
 	"math"
+	"math/rand/v2"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -77,6 +79,8 @@ type tab struct {
 	stacked bool         // 두 칸을 위아래로 놓는다. 아니면 좌우로 놓는다.
 	ratio   float64      // 두 칸일 때 첫 칸의 몫. 0과 1 사이
 	zoomed  bool         // 선택된 칸만 창 전체에 크게 본다. 다른 칸은 가려진 채로 계속 돈다.
+	title   string       // 사용자가 지은 이름. 비어 있으면 name을 보여 준다.
+	color   string       // 탭의 색. 새 탭은 newColor가 고르고, 사용자가 바꾸거나 없앨 수 있다. 앱에서만 보인다.
 }
 
 func (t *tab) focused() *pane.Pane { return t.panes[t.focus] }
@@ -96,7 +100,37 @@ func (t *tab) alert() (mark, status string) {
 	return "", ""
 }
 
-// name은 탭의 이름이다. 선택된 칸의 폴더와, 실행 중인 프로그램이 있으면 그 이름을 보여 준다.
+// tabColors는 탭에 붙일 수 있는 색이다. 진짜 색은 화면이 밝기에 맞춰 정한다(desktop/frontend/style.css).
+var tabColors = []string{"red", "orange", "green", "blue", "purple"}
+
+// maxTitle은 사용자가 지은 이름의 길이다.
+const maxTitle = 30
+
+// dress는 사용자가 지은 이름과 고른 색을 탭에 붙인다. 비우면 원래대로 돌아간다. 모르는 색은 없는 것으로 친다.
+func (t *tab) dress(title, color string) {
+	letters := []rune(strings.TrimSpace(printable(title)))
+	t.title = strings.TrimSpace(string(letters[:min(len(letters), maxTitle)]))
+	t.color = ""
+	if slices.Contains(tabColors, color) {
+		t.color = color
+	}
+}
+
+// newColor는 새 탭에 붙일 색을 무작위로 고른다. 탭끼리 구분되게, 다른 탭이 가장 적게 쓴 색 중에서 고른다.
+func newColor(tabs []*tab) string {
+	used := map[string]int{}
+	for _, t := range tabs {
+		used[t.color]++
+	}
+	colors := slices.Clone(tabColors)
+	rand.Shuffle(len(colors), func(i, j int) { colors[i], colors[j] = colors[j], colors[i] })
+	return slices.MinFunc(colors, func(a, b string) int { return cmp.Compare(used[a], used[b]) })
+}
+
+// label은 탭에 보여 줄 이름이다.
+func (t *tab) label() string { return cmp.Or(t.title, t.name()) }
+
+// name은 저절로 정한 탭의 이름이다. 선택된 칸의 폴더와, 실행 중인 프로그램이 있으면 그 이름을 보여 준다.
 func (t *tab) name() string {
 	p := t.focused()
 	name := filepath.Base(p.Folder())
@@ -106,12 +140,17 @@ func (t *tab) name() string {
 			break
 		}
 	}
-	return strings.Map(func(r rune) rune { // 폴더 이름에 든 신호가 진짜 터미널로 나가면 안 된다
+	return printable(name)
+}
+
+// printable은 보이지 않는 글자를 뺀다. 이름에 든 신호가 진짜 터미널로 나가면 안 된다.
+func printable(text string) string {
+	return strings.Map(func(r rune) rune {
 		if unicode.IsPrint(r) {
 			return r
 		}
 		return -1
-	}, name)
+	}, text)
 }
 
 // ---- 자리 배치 ----
@@ -209,7 +248,7 @@ func (a *app) openTab(folder string) error {
 	if err != nil {
 		return err
 	}
-	t := &tab{panes: []*pane.Pane{p}, ratio: 0.5}
+	t := &tab{panes: []*pane.Pane{p}, ratio: 0.5, color: newColor(a.tabs)}
 	a.tabs = append(a.tabs, t)
 	a.activate(t)
 	a.layout()
@@ -461,7 +500,7 @@ func (a *app) tabLine() string {
 	a.tabEnds = nil
 	for i, t := range a.tabs {
 		alert, _ := t.alert()
-		text := fmt.Sprintf(" %d%s %s ", i+1, alert, t.name())
+		text := fmt.Sprintf(" %d%s %s ", i+1, alert, t.label())
 		width := min(ansi.StringWidth(text), a.cols/len(a.tabs))
 		used += width
 		a.tabEnds = append(a.tabEnds, used)

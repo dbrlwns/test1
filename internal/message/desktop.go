@@ -12,6 +12,7 @@ type Action struct {
 	Rows    int     `json:"rows"`    //
 	Ratio   float64 `json:"ratio"`   // 첫 칸의 몫
 	View    int     `json:"view"`    // 찾을 종류
+	Color   string  `json:"color"`   // 탭의 색. 이름은 Text에 적는다
 	Session int64   `json:"session"` // 0이 아니면 이 세션에서만 찾는다
 	Search  int     `json:"search"`  // 몇 번째로 찾은 목록인지. 화면에 보이는 목록이 옛것이면 엉뚱한 기록을 지울 수 있다
 }
@@ -34,7 +35,9 @@ type State struct {
 }
 
 type Tab struct {
-	Name    string      `json:"name"`
+	Name    string      `json:"name"`   // 폴더와 실행 중인 프로그램으로 지은 이름
+	Title   string      `json:"title"`  // 사용자가 지은 이름. 없으면 비어 있다
+	Color   string      `json:"color"`  // 사용자가 고른 색의 이름. 없으면 비어 있다
 	Alert   string      `json:"alert"`  // Claude에게 생긴 일의 표시
 	Status  string      `json:"status"` // 그 일을 짧게 쓴 말
 	Panes   []PaneState `json:"panes"`
