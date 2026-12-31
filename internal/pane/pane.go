@@ -4,6 +4,7 @@ package pane
 
 import (
 	"crypto/rand"
+	_ "embed"
 	"fmt"
 	"image"
 	"io"
@@ -29,6 +30,8 @@ type Pane struct {
 	Key    string             // 칸마다 다른 값. 칸 안의 Claude가 어느 칸에 있는지 알려 줄 때 쓴다.
 	X, Y   int                // 창에서 이 칸이 시작되는 열과 줄
 	Alert  string             // 이 칸의 Claude에게 생긴 일. 탭 줄에 붙일 표시고, 없으면 비어 있다.
+	// Status는 Alert를 짧게 쓴 말이다. 무엇을 기다리는지도 알려 준다.
+	Status string
 	// Session은 이 칸의 기록에 적는 세션 번호다. 저장한 쪽이 채우고, 아직 저장하지 못했으면 0이다.
 	Session int64
 	// Offered는 되살린 칸의 프롬프트에 적어 뒀지만 아직 이어 가지 않은 대화의 번호다. 다른 명령을 실행하면 비운다.
@@ -46,10 +49,14 @@ type Pane struct {
 	talking      *history.Command // 그 Claude를 켠 명령. 이 명령이 끝나면 대화도 끝난 것이다
 }
 
+//go:embed hooks.ps1
+var powershellHooks string
+
 // Hooks는 셸이 하는 일을 이 프로그램에 알리게 하는 파일들이다.
 type Hooks struct {
 	Zsh    string // InstallHooks가 알려 준 폴더. 비어 있으면 명령을 기록하지 않는다.
-	Claude string // claude.Install이 알려 준 설정 파일. 비어 있으면 Claude와 나눈 대화를 기록하지 않는다.
+	Claude string // claude.Install이 알려 준 설정 파일. 비어 있으면 Claude에게 생긴 일을 알 수 없다.
+	Hook   string // Claude에게 생긴 일을 알리는 프로그램. PowerShell만 쓴다.
 }
 
 // New는 directory에서 셸을 하나 띄워 칸을 만든다. 그사이 지워진 폴더면 서버가 켜진 폴더에서 띄운다.
@@ -67,6 +74,10 @@ func New(width, height int, directory string, hooks Hooks) (*Pane, error) {
 		record = newRecorder(screen)
 		shell.Env = append(shell.Env, record.env(hooks)...)
 		shell.Env = append(shell.Env, message.PaneKey+"="+key)
+	}
+	if name := strings.ToLower(filepath.Base(shell.Path)); (name == "pwsh.exe" || name == "powershell.exe") && hooks.Claude != "" {
+		shell.Args = append(shell.Args, "-NoExit", "-Command", powershellHooks)
+		shell.Env = append(shell.Env, "EXGO_CLAUDE="+hooks.Claude, "EXGO_HOOK="+hooks.Hook, message.PaneKey+"="+key)
 	}
 	terminal, err := startTerminal(shell, width, height)
 	if err != nil {

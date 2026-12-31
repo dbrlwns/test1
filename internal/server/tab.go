@@ -20,11 +20,49 @@ const (
 	minPaneHeight = 3  // 위아래로 나눌 때 칸마다 남아야 하는 높이
 )
 
-// 탭 줄에 붙는 표시. 사용자가 보지 않는 사이에 Claude에게 생긴 일을 알린다.
+// 탭 줄에 붙는 표시. Claude에게 생긴 일을 알린다.
 const (
-	alertDone    = "✓" // 답변이 끝났다. 그 탭을 보면 사라진다.
-	alertWaiting = "!" // 허락이나 대답을 기다리거나 오류로 멈췄다. 그 칸에 키를 입력하면 사라진다.
+	alertWorking = "*" // 답하는 중이다. 답변이 끝나거나 중단되면 사라진다.
+	alertDone    = "✓" // 답변이 끝났다. 그 탭을 보면 사라진다. 앱에서 이미 보고 있던 탭이면 키를 입력할 때 사라진다.
+	alertWaiting = "!" // 허락이나 대답을 기다리거나 오류로 멈췄다. 그 칸에서 대답하면 사라진다.
 )
+
+const (
+	statusWorking = "작업 중"
+	statusFailed  = "오류"
+	shiftTab      = "\x1b[Z" // Claude가 파일을 바꾸려고 물을 때, 이번 대화에서는 모두 허락한다는 키다
+)
+
+// waitingFor는 Claude가 허락을 기다리는 도구를 보고, 탭에 쓸 짧은 말과 알림에 쓸 말을 정한다.
+func waitingFor(tool string) (status, happened string) {
+	switch tool {
+	case "Edit", "MultiEdit", "Write", "NotebookEdit":
+		return "변경 확인", "파일을 바꿔도 되는지 물어봐요"
+	case "AskUserQuestion":
+		return "질문", "질문에 대한 대답을 기다려요"
+	case "ExitPlanMode":
+		return "계획 확인", "계획을 확인해 달라고 해요"
+	}
+	return "허락 요청", "대답을 기다려요"
+}
+
+// setAlert는 칸의 표시와 그것을 쓴 말을 함께 바꾼다. 둘이 어긋나지 않게 늘 이것으로 바꾼다.
+func setAlert(p *pane.Pane, alert, status string) { p.Alert, p.Status = alert, status }
+
+// answer는 사용자가 그 칸에 입력했을 때 표시를 바꾼다. 허락하면 Claude가 일을 이어서 하는데, 그것을 바로 알려 주는 훅은 없다.
+func answer(p *pane.Pane, keys string) (changed bool) {
+	switch {
+	case keys == "" || len(keys) > 1 && keys[0] == '\x1b' && keys != shiftTab:
+		return false // 방향키나 마우스, 창을 눌렀다는 신호는 대답이 아니다. 고르는 중이거나 보러 온 것이다
+	case p.Alert == alertDone, p.Alert == alertWaiting && (p.Status == statusFailed || keys == "\x1b" || keys == "\x03"):
+		setAlert(p, "", "") // Esc와 Ctrl+C는 거절이라 Claude도 멈춘다
+	case p.Alert == alertWaiting && (keys == shiftTab || strings.Contains(keys, "\r") || len(keys) == 1 && keys[0] >= '1' && keys[0] <= '9'):
+		setAlert(p, alertWorking, statusWorking)
+	default:
+		return false // 대답을 글로 적는 중이다
+	}
+	return true
+}
 
 // fullNotice는 탭을 더 만들 수 없을 때 나온다.
 var fullNotice = fmt.Sprintf("탭은 %d개까지 만들 수 있어요. 쓰지 않는 탭을 닫아 주세요.", maxTabs)
@@ -46,14 +84,16 @@ func (t *tab) focused() *pane.Pane { return t.panes[t.focus] }
 // shows는 이 탭을 볼 때 칸이 화면에 보이는지 알려 준다. 크게 보는 동안에는 선택된 칸만 보인다.
 func (t *tab) shows(p *pane.Pane) bool { return !t.zoomed || t.focused() == p }
 
-// alert는 이 탭에 붙일 표시다. 기다리는 칸이 있으면 그것을 먼저 알린다.
-func (t *tab) alert() (mark string) {
-	for _, p := range t.panes {
-		if p.Alert == alertWaiting || mark == "" {
-			mark = p.Alert
+// alert는 이 탭에 붙일 표시다. 칸마다 다르면 사용자가 할 일이 있는 것부터, 곧 기다리는 칸, 끝난 칸, 답하는 칸의 순서로 고른다.
+func (t *tab) alert() (mark, status string) {
+	for _, want := range []string{alertWaiting, alertDone, alertWorking} {
+		for _, p := range t.panes {
+			if p.Alert == want {
+				return p.Alert, p.Status
+			}
 		}
 	}
-	return mark
+	return "", ""
 }
 
 // name은 탭의 이름이다. 선택된 칸의 폴더와, 실행 중인 프로그램이 있으면 그 이름을 보여 준다.
@@ -217,7 +257,7 @@ func (a *app) activate(t *tab) {
 func (a *app) see() {
 	for _, p := range a.active.panes {
 		if p.Alert == alertDone && a.active.shows(p) {
-			p.Alert = ""
+			setAlert(p, "", "")
 		}
 	}
 }
@@ -420,7 +460,8 @@ func (a *app) tabLine() string {
 	used := 0
 	a.tabEnds = nil
 	for i, t := range a.tabs {
-		text := fmt.Sprintf(" %d%s %s ", i+1, t.alert(), t.name())
+		alert, _ := t.alert()
+		text := fmt.Sprintf(" %d%s %s ", i+1, alert, t.name())
 		width := min(ansi.StringWidth(text), a.cols/len(a.tabs))
 		used += width
 		a.tabEnds = append(a.tabEnds, used)
@@ -428,9 +469,9 @@ func (a *app) tabLine() string {
 		switch {
 		case t == a.active:
 			style = "\x1b[7m"
-		case t.alert() == alertWaiting:
+		case alert == alertWaiting:
 			style = "\x1b[1;33m"
-		case t.alert() == alertDone:
+		case alert == alertDone:
 			style = "\x1b[1;32m"
 		}
 		line.WriteString(style + fit(text, width) + ansi.ResetStyle)

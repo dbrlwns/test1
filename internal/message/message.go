@@ -48,6 +48,8 @@ const (
 	Waiting               // 허락이나 고른 답을 기다린다
 	Failed                // 오류가 나서 답변을 멈췄다
 	Resumed               // 지난 대화를 이어서 켰다
+	Stopped               // 사용자가 답변을 중단했다
+	Closed                // Claude가 꺼졌다
 )
 
 // Claude는 칸에서 켠 Claude가 보내는 소식이다.
@@ -58,6 +60,7 @@ type Claude struct {
 	Prompt       string // Claude가 정한 질문 번호
 	Directory    string
 	Text         string
+	Tool         string // 허락을 기다리는 도구의 이름. Waiting일 때만 있다
 }
 
 // Reply는 서버가 보내는 것이다. 훅에는 저장을 마쳤다는 뜻으로 빈 Reply를 보낸다.

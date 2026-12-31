@@ -61,6 +61,7 @@ function step(by) {
 function render(next) {
   state = next;
   $("tabs").replaceChildren(...state.tabs.map(tabButton));
+  fitTabs();
   const before = document.activeElement;
 
   const alive = new Set(state.tabs.flatMap((tab) => tab.panes.map((p) => p.key)));
@@ -112,8 +113,8 @@ function badges(tab, pane, i) {
   return [
     pane.private && "시크릿",
     !pane.records && (windows ? "아직 기록 안 함" : "zsh가 아니라 기록 안 함"),
-    tab.zoomed && `크게 보는 중 ${label("⇧⌘⏎")}${other?.alert ? ` · 옆 칸 ${other.alert}` : ""}`,
-    !tab.zoomed && pane.alert === "!" && "대답을 기다려요",
+    tab.zoomed && `크게 보는 중 ${label("⇧⌘⏎")}${other?.alert ? ` · 옆 칸 ${other.status}` : ""}`,
+    !tab.zoomed && tab.panes.length > 1 && pane.status,
   ].filter(Boolean);
 }
 
@@ -122,10 +123,21 @@ function tabButton(tab, i) {
   button.className = "tab";
   button.dataset.alert = tab.alert;
   button.setAttribute("aria-selected", String(i === state.active));
-  button.title = `${tab.name} ${label(`⌘${i + 1}`)}${{ "!": " · 대답을 기다려요", "✓": " · 답변이 끝났어요" }[tab.alert] ?? ""}`;
+  button.title = `${tab.name} ${label(`⌘${i + 1}`)}${tab.status && ` · Claude: ${tab.status}`}`;
   button.append(Object.assign(document.createElement("span"), { textContent: tab.name }));
+  if (tab.status) button.append(Object.assign(document.createElement("span"), { className: "status", textContent: tab.status }));
   onPress(button, () => send("tab", { number: i + 1 }));
   return button;
+}
+
+// fitTabs는 탭 이름이 들어갈 자리가 모자라면 Claude의 상태를 글자 없이 점으로만 보여 준다.
+function fitTabs() {
+  const tabs = $("tabs");
+  tabs.classList.remove("narrow");
+  tabs.classList.toggle("narrow", [...tabs.children].some((tab) => {
+    const name = tab.firstChild;
+    return tab.scrollWidth > tab.clientWidth || name.clientWidth < Math.min(name.scrollWidth, 48);
+  }));
 }
 
 // onPress는 마우스를 누르는 순간 일을 한다. 아주 빨리 눌렀다 떼면 WebKit이 두 신호의 순서를 바꿔 보내서 click이 오지 않는다.
@@ -222,6 +234,7 @@ if (windows) {
   }, true);
 }
 
+new ResizeObserver(fitTabs).observe($("bar"));
 onPress($("add"), () => send("newTab"));
 onPress($("find"), history.open);
 // 탭 줄이나 칸의 가장자리를 눌러도 터미널이 입력을 계속 받게 한다.

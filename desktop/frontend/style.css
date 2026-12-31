@@ -31,13 +31,19 @@ kbd { font: inherit; color: var(--muted); }
 [data-system="windows"] #bar { padding-left: 10px; } /* 윈도우의 창 단추는 이 줄 위에 따로 있다 */
 #bar button, #bar .tab { --wails-draggable: no-drag; }
 #tabs { display: flex; gap: 2px; min-width: 0; }
-.tab { display: flex; align-items: center; gap: 7px; min-width: 0; max-width: 15.4em; padding: 4px 12px; color: var(--muted); }
+.tab { display: flex; align-items: center; gap: 7px; min-width: 0; max-width: 20em; padding: 4px 12px; color: var(--muted); }
 .tab span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .tab[aria-selected="true"] { background: var(--ground); color: var(--text); }
 .tab::before { content: ""; width: 7px; height: 7px; border-radius: 50%; flex: none; display: none; }
 .tab[data-alert="!"]::before { display: block; background: var(--wait); }
 .tab[data-alert="✓"]::before { display: block; background: var(--done); }
-.tab[data-alert="!"] { color: var(--wait); }
+.tab[data-alert="*"]::before { display: block; background: var(--accent); animation: working 1.2s ease-in-out infinite alternate; }
+.tab .status { flex: none; overflow: visible; font-size: .85em; color: var(--accent); }
+.tab[data-alert="✓"] .status { color: var(--done); }
+.tab[data-alert="!"], .tab[data-alert="!"] .status { color: var(--wait); }
+@keyframes working { to { opacity: .25; } }
+@media (prefers-reduced-motion: reduce) { .tab::before { animation: none !important; } }
+.narrow .status { display: none; } /* app.js의 fitTabs가 정한다 */
 #space { flex: 1; }
 #find, #help { color: var(--muted); white-space: nowrap; }
 

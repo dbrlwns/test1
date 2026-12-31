@@ -112,10 +112,15 @@ func newApp(dir string, cols, rows int) (*app, error) {
 // startRecording은 dir의 기록 파일을 열고, 셸과 Claude가 하는 일을 알려 주게 준비한다.
 // 실패하면 history가 nil로 남고, 아무것도 기록하지 않는다. 문제가 있는 기록 파일은 고치거나 지우지 않는다.
 func (a *app) startRecording(dir string) error {
-	if runtime.GOOS == "windows" {
+	var err error
+	if runtime.GOOS == "windows" { // 기록하지 않아도 탭의 Claude 표시는 나와야 한다
+		if a.hooks.Claude, err = claude.Install(dir); err != nil {
+			a.hooks.Claude = ""
+			fmt.Fprintln(os.Stderr, "Claude의 상태를 알 준비를 하지 못했어요:", err)
+		}
+		a.hooks.Hook = claude.HookPath(dir)
 		return errNotYet
 	}
-	var err error
 	// 기록 파일을 열지 못해도 이것은 있어야, 명령이 실행 중인 칸을 닫기 전에 물어볼 수 있다. 그래서 먼저 한다.
 	if a.hooks.Zsh, err = pane.InstallHooks(dir); err != nil {
 		return err
@@ -148,8 +153,8 @@ func (a *app) watch(p *pane.Pane, directory string) {
 		n, err := p.Read(buf)
 		a.mu.Lock()
 		commands := p.Update(buf[:n])
-		if p.Alert == alertWaiting && !p.Running() {
-			p.Alert = "" // 기다리던 Claude가 꺼졌다
+		if (p.Alert == alertWaiting || p.Alert == alertWorking) && p.Records() && !p.Running() {
+			setAlert(p, "", "") // Claude가 꺼졌다. 기록하지 않는 칸(윈도우)에서는 hooks.ps1이 Closed로 알려 준다
 		}
 		a.feed(p, buf[:n])
 		if later := write(p, p.Prepared()); later != nil {
@@ -215,16 +220,22 @@ func (a *app) hearClaude(news *message.Claude) {
 	happened, seen := "", t == a.active && t.shows(p)
 	switch news.Event {
 	case message.Asked:
-		p.Alert = ""
+		setAlert(p, alertWorking, statusWorking)
 	case message.Answered:
-		p.Alert, happened = alertDone, "답변을 마쳤어요"
-		if seen {
-			p.Alert = ""
+		happened = "답변을 마쳤어요"
+		setAlert(p, alertDone, "완료")
+		if seen && !a.desktop { // 앱은 창이 뒤에 가려져 있을 수 있어서, 보고 있던 탭에도 남긴다
+			setAlert(p, "", "")
 		}
 	case message.Waiting:
-		p.Alert, happened = alertWaiting, "대답을 기다려요"
+		var status string
+		status, happened = waitingFor(news.Tool)
+		setAlert(p, alertWaiting, status)
 	case message.Failed:
-		p.Alert, happened = alertWaiting, "오류로 멈췄어요"
+		happened = "오류로 멈췄어요"
+		setAlert(p, alertWaiting, statusFailed)
+	case message.Stopped, message.Closed:
+		setAlert(p, "", "")
 	}
 	if happened != "" && a.desktop {
 		a.news = append(a.news, message.News{Pane: p.Key, Tab: t.name(), Text: "Claude가 " + happened, Waiting: news.Event != message.Answered})
@@ -915,8 +926,7 @@ func copyText(text string) (message string, copied bool) {
 func (a *app) send(data []byte) {
 	a.mu.Lock()
 	p := a.focused()
-	if p != nil && len(data) > 0 && p.Alert != "" {
-		p.Alert = "" // 사용자가 보고 답했다
+	if p != nil && answer(p, string(data)) {
 		a.requestDraw()
 	}
 	if p != nil && len(data) > 0 && p.Scroll != nil { // 휠로 올려 보다가 입력하면 지금 화면으로 돌아온다

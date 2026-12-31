@@ -86,7 +86,8 @@ exGo/
     │   ├── snapshot.go      지금 화면을 다른 터미널에 똑같이 그리는 신호를 만들어요
     │   ├── repeat.go        앞 글자를 반복하라는 신호를 풀어 써요
     │   ├── record.go        명령이 언제 시작하고 끝났는지 알아내요
-    │   └── hooks.zsh        셸이 시작과 끝을 알려 주게 하는 스크립트
+    │   ├── hooks.zsh        셸이 시작과 끝을 알려 주게 하는 스크립트
+    │   └── hooks.ps1        윈도우의 PowerShell에서 켠 Claude가 하는 일을 알려 주게 하는 스크립트
     ├── claude/
     │   ├── claude.go        칸에서 켠 Claude와 나눈 대화를 서버에 알려요
     │   └── claude_test.go   claude 폴더의 테스트
@@ -187,14 +188,17 @@ open ~/Desktop/exGo/desktop/build/exGo.app
  1✓ exGo·claude  2 shop  3! blog·claude              Ctrl+B 떼고 숫자
 ```
 
-탭 이름은 그 칸의 폴더와 실행 중인 프로그램이에요. 숫자 옆의 표시는 **보고 있지 않은 탭의 Claude**에게 생긴 일을 알려 줘요.
+탭 이름은 그 칸의 폴더와 실행 중인 프로그램이에요. 숫자 옆의 표시는 그 탭의 **Claude**가 무엇을 하는지 알려 줘요.
 
 | 표시 | 뜻 | 사라지는 때 |
 |---|---|---|
+| `*` | 답하는 중이에요 | 답변이 끝나거나, 내가 중단하면 |
 | `✓` | 답변이 끝났어요 | 그 탭을 보면 |
-| `!` | 허락이나 대답을 기다려요. 오류로 멈췄을 때도 나와요 | 그 칸에 키를 입력하면. 이미 와 있는 칸의 Claude를 마우스로 눌러도 돼요 |
+| `!` | 허락이나 대답을 기다려요. 오류로 멈췄을 때도 나와요 | Enter나 번호로 대답하면. 이미 와 있는 칸의 Claude를 마우스로 눌러도 돼요 |
 
-처음 생겼을 때는 맨 아랫줄에도 한 번 알려 줘요. 시크릿 모드에서도 표시는 나오고, 저장만 하지 않아요. zsh에서 `claude`로 켠 Claude만 알 수 있어요. 빈칸으로 시작하거나 `--settings`를 직접 넘기면 표시가 나오지 않아요.
+앱에서는 색 점과 함께 "작업 중", "완료", "변경 확인", "질문", "계획 확인", "허락 요청", "오류"라는 글자로 나와요. 탭이 많아서 자리가 모자라면 점만 남고, 마우스를 올리면 글자가 보여요. 앱에서는 보고 있던 탭에도 "완료"가 나오고, 다음 키를 입력하면 사라져요.
+
+처음 생겼을 때는 맨 아랫줄에도 한 번 알려 줘요. 시크릿 모드에서도 표시는 나오고, 저장만 하지 않아요. zsh와 윈도우의 PowerShell에서 `claude`로 켠 Claude만 알 수 있어요. `--settings`를 직접 넘기거나, zsh에서 빈칸으로 시작하면 표시가 나오지 않아요.
 
 ## 새 칸이 생기는 과정
 
@@ -371,7 +375,7 @@ SQLite는 보통 지운 글자를 파일 안에 그대로 남겨 두고 "빈자�
 | 탭과 칸을 만들고 없애기 | `server/tab.go`의 `openTab`, `addPane`, `remove`, `server/app.go`의 `closePane` |
 | 칸의 배치 바꾸기 | `server/tab.go`의 `places`, `layout`, 그리기는 `server/app.go`의 `frame` |
 | 칸의 크기 조절 바꾸기 | `server/tab.go`의 `enlarge`, `equalize`, 키는 `server/app.go`의 `resizeKey` |
-| 탭 줄과 Claude 표시 바꾸기 | `server/tab.go`의 `tabLine`, `name`, 표시를 붙이는 곳은 `server/app.go`의 `hearClaude` |
+| 탭 줄과 Claude 표시 바꾸기 | `server/tab.go`의 `tabLine`, `name`, 표시를 붙이는 곳은 `server/app.go`의 `hearClaude`, 대답하면 바꾸는 곳은 `server/tab.go`의 `answer`, 앱의 탭은 `frontend/app.js`의 `tabButton` |
 | 안내 줄의 글자 바꾸기 | `server/app.go`의 `label`, `commandGuide`, `resizeGuide`, `scrollHelp` |
 | 올려 보기 바꾸기 | `pane/scroll.go`. 키는 `server/app.go`의 `scrollKey`, 복사는 `copyText` |
 | 마우스 바꾸기 | `server/mouse.go`. 누르면 `push`, 끌면 `drag`, 휠은 `roll`. 고른 글자를 정하는 곳은 `pane/scroll.go`의 `selected` |

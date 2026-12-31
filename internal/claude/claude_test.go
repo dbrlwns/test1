@@ -101,8 +101,11 @@ func TestParse(t *testing.T) {
 		`{"hook_event_name":"PermissionRequest","tool_name":"Bash"}`:                            message.Waiting,
 		`{"hook_event_name":"StopFailure","error":"rate_limit","last_assistant_message":"..."}`: message.Failed,
 		`{"hook_event_name":"SessionStart","source":"resume","session_id":"talk"}`:              message.Resumed,
+		`{"hook_event_name":"Interrupt","reason":"stop"}`:                                       message.Stopped,
+		"\ufeff" + `{"hook_event_name":"SessionEnd"}`:                                           message.Closed, // PowerShell 5.1이 보내는 모양
 	} {
-		if news, err := parse(strings.NewReader(input)); err != nil || news.Event != want || news.Text != "" {
+		news, err := parse(strings.NewReader(input))
+		if err != nil || news.Event != want || news.Text != "" || (news.Tool != "") != (want == message.Waiting) {
 			t.Errorf("%s를 읽은 결과가 %+v(오류 %v)", input, news, err)
 		}
 	}

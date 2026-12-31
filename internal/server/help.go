@@ -10,7 +10,7 @@ import (
 var shortcuts = []struct{ key, does string }{
 	{"", "Ctrl+B를 눌렀다 뗀 뒤"},
 	{"T", "새 탭 만들기"},
-	{"1 ~ 9", "그 번호의 탭으로 가기. " + alertDone + " 답변 끝난 탭, " + alertWaiting + " 대답을 기다리는 탭"},
+	{"1 ~ 9", "그 번호의 탭으로 가기. " + alertDone + " 답변 끝남, " + alertWaiting + " 대답 기다림, " + alertWorking + " 답하는 중"},
 	{"N", "지금 탭을 두 칸으로 나누기"},
 	{"S", "두 칸을 좌우나 위아래로 바꾸기"},
 	{"← →", "옆 칸으로 가기. ↑ ↓도 돼요"},

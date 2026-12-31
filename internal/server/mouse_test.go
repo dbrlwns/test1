@@ -166,8 +166,8 @@ func TestMouseGoesToProgram(t *testing.T) {
 		t.Error("다른 칸에서 보러 오기만 했으면, 기다린다는 표시가 남아야 한다")
 	}
 	keys.handle(mouse{x: 43})
-	if right.Alert != "" {
-		t.Error("와 있는 칸을 누르면 답한 것이므로 표시가 사라져야 한다")
+	if right.Alert != alertWorking {
+		t.Error("와 있는 칸을 누르면 답한 것이므로 다시 일하는 표시여야 한다")
 	}
 }
 

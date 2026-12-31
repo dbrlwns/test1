@@ -163,7 +163,7 @@ func (k *keyboard) push(m mouse) (later func()) {
 	if p.Scroll == nil && p.WantsMouse() {
 		k.pointer.grab = grab{kind: grabProgram, pane: p}
 		if !visiting { // 보러 오기만 한 것은 답이 아니다
-			p.Alert = ""
+			answer(p, "\r") // Claude의 선택지는 눌러서도 고를 수 있다
 		}
 		return write(p, p.MouseKeys(m.button, x, y, false))
 	}

@@ -151,10 +151,10 @@ CGO_ENABLED=0 GOOS=windows go vet ./...
 - 명령은 시작할 때와 끝날 때 두 번 저장한다. `Update`가 같은 `*history.Command`를 두 번 돌려주고, `Save`는 `ID`가 0이면 넣고 아니면 고친다. 잠금을 푼 채 저장하므로 그 내용은 `watch` 고루틴만 만진다. 그래서 `Hangup`과 `SetPrivate`은 명령을 고치지 않고 `recorder.keep`으로 출력만 떼어 둔다.
 - `exit_code`가 NULL이면 끝을 보지 못한 명령이다. `ended_at`까지 NULL이면 실행 중이고, 있으면 중단된 것이다. 옛 기록은 끝났어도 `ended_at`이 NULL이다.
 - Claude와 나눈 대화는 Claude Code의 훅(`UserPromptSubmit`, `Stop`)으로 받는다. Claude가 별도 화면을 써서 화면 표에서는 꺼낼 수 없다. `hooks.zsh`의 `claude` 함수가 `--settings`로 훅을 더한다. `--settings`는 마지막 것만 적용되므로, 사용자가 직접 넘기면 더하지 않는다.
-- 훅 `SessionStart`는 `--resume`으로 켰을 때만 받고, 대화 번호를 알아 두는 데만 쓴다. 훅 `PermissionRequest`와 `StopFailure`는 저장하지 않고 `Pane.Alert`만 바꾼다. 사용자가 허락했는지는 알려 주는 훅이 없어서, 그 칸에 키를 입력하면(`send`) 표시를 지운다. "답하는 중"은 표시하지 않는다. 도구를 쓸 때마다 훅을 부르지 않으면 언제 끝났는지 놓칠 수 있다.
+- 훅 `SessionStart`는 `--resume`으로 켰을 때만 받고, 대화 번호를 알아 두는 데만 쓴다. 훅 `PermissionRequest`, `StopFailure`, `Interrupt`는 저장하지 않고 칸의 표시(`setAlert`)만 바꾼다. 사용자가 허락했는지는 알려 주는 훅이 없어서, 그 칸에 Enter나 번호를 입력하면 다시 "작업 중"으로 본다(`answer`). 방향키, 마우스 움직임, 창을 눌렀다는 신호도 입력으로 들어오므로 대답으로 치지 않는다.
 - 훅은 실행 파일의 사본(`exgo-hook`)을 부른다. `go run`의 파일은 사라질 수 있고, 서버와 같은 코드여야 하기 때문이다. 훅은 아무것도 출력하지 않고 늘 성공으로 끝나야 한다. `UserPromptSubmit`의 출력은 Claude의 대화에 들어가고, 실패하면 질문이 막힐 수 있다.
 - `internal/server`와 `internal/claude`의 테스트는 `TestMain`이 `hook`을 받아 자기 자신을 훅으로 쓴다. `Install`을 부르는 테스트를 다른 패키지에 만들면 거기에도 `TestMain`이 있어야 한다.
-- 답변을 중단하면 아무 훅도 오지 않는다. 그래서 `answered_at`이 NULL이면 답하는 중인지 중단됐는지 알 수 없다.
+- 답변을 중단하면 `Interrupt`만 오고 `Stop`은 오지 않는다. `Interrupt`는 표시에만 쓰고 저장하지 않는다. 그래서 `answered_at`이 NULL이면 답하는 중인지 중단됐는지 알 수 없다.
 - 시크릿 모드에서 시작한 명령은 `recorder.hidden`으로 표시해서, 도중에 모드를 꺼도 저장하지 않는다. `Running`은 그대로 알아야 하므로(닫기 전에 묻는다) `running`에는 넣는다.
 - `Answer`는 질문의 기록이 없으면 아무것도 저장하지 않는다. 시크릿 모드에서 물었거나 사용자가 지운 질문의 답변이 남지 않게 하는 장치이므로, 답변만 따로 넣는 코드를 더하지 않는다.
 - 지울 때는 `erase`를 거친다. `_secure_delete`와 `wal_checkpoint(TRUNCATE)`가 없으면 지운 글자가 파일에 남는다. 구조 0에서 온 기록은 사본 `history-v0.db`에서도 지운다. 기록을 다른 곳에 더 복사하는 기능을 만들면 거기서도 지워야 한다.
@@ -186,10 +186,12 @@ CGO_ENABLED=0 GOOS=windows go vet ./...
 
 ### 윈도우 앱 (메인 프로젝트)
 
-- 아직 윈도우에서 실행해 보지 않은 뼈대다. 확인할 것과 안 되는 것은 `windows.md`에 있다. 확인하거나 만들면 거기서 지운다.
+- 셸과 Claude Code가 도는 것까지 윈도우 11에서 확인했다. 확인할 것과 안 되는 것은 `windows.md`에 있다. 확인하거나 만들면 거기서 지운다.
 - 운영체제마다 다른 코드는 `terminal`, `detached`, `lock` 세 곳뿐이고 `_darwin.go`와 `_windows.go`에 있다. 다른 파일에서 `syscall`의 맥 전용 함수를 부르지 않는다.
 - 터미널 판(`main.go`, `client.go`)은 `!windows`다. `Connect`는 앱도 쓰므로 `connect.go`에 따로 둔다.
-- 기록하지 않는다. `startRecording`이 `errNotYet`을 돌려준다. PowerShell에는 `hooks.zsh`에 해당하는 것이 없다. 덕분에 SQLite를 열지 않아 `CGO_ENABLED=0`으로 빌드된다.
+- 기록하지 않는다. `startRecording`이 Claude의 훅만 준비하고 `errNotYet`을 돌려준다. PowerShell에는 `hooks.zsh`에 해당하는 것이 없다. 덕분에 SQLite를 열지 않아 `CGO_ENABLED=0`으로 빌드된다.
+- 탭의 Claude 표시는 `hooks.ps1`이 만드는 `claude` 함수가 맡는다. 스크립트 실행이 막힌 컴퓨터에서도 되게 파일이 아니라 `-Command`로 넘긴다. 명령이 끝난 것을 알 수 없어서(`Records`가 거짓), Claude가 꺼지면 이 함수가 훅을 `SessionEnd`로 불러 알린다. PowerShell 5.1은 훅에 보내는 글 앞에 BOM을 붙인다.
+- Claude Code는 터미널에 상태를 직접 알리는 규약(OSC 7501)도 쓴다. 윈도우에서는 ConPTY가 터미널의 대답을 버려서 쓸 수 없다(2.1.358로 확인).
 - 가짜 터미널(ConPTY)은 셸이 끝나도 닫지 않으면 `Read`가 끝나지 않는다. 닫을 때는 남은 출력을 누가 읽을 때까지 멈출 수 있어서, `closeConsole`은 잠금을 푼 뒤에 닫는다.
 - Wails 3.2.0의 윈도우판은 `/ [ ] = - ,`와 Enter가 든 메뉴 단축키를 알아듣지 못한다(누른 키를 `oem_2`, `return`으로 부른다). 그래서 메뉴를 만들지 않고 `keys.js`가 단축키를 받는다. 화면의 글은 맥의 단축키로 쓰고 `label`로 바꾼다.
 - 윈도우의 웹 화면은 크로미움이라 `hangul.js`를 쓰지 않는다.

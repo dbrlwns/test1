@@ -2,10 +2,12 @@
 //
 // Claude Code에는 정해진 순간에 다른 프로그램을 불러 주는 훅이 있다. 서버가 Install로 훅 설정을 만들어 두면,
 // hooks.zsh가 claude를 그 설정과 함께 실행한다. Claude Code는 질문을 받았을 때, 답변이 끝났을 때, 허락을
-// 기다릴 때, 오류로 멈췄을 때, 지난 대화를 이어서 켰을 때 "exgo-hook hook <기록 폴더>"를 부르고, 그러면 Hook이 서버에 그 내용을 보낸다.
+// 기다릴 때, 오류로 멈췄을 때, 사용자가 중단했을 때, 지난 대화를 이어서 켰을 때, 꺼질 때 "exgo-hook hook <기록 폴더>"를 부르고,
+// 그러면 Hook이 서버에 그 내용을 보낸다. 윈도우에서는 hooks.zsh 대신 hooks.ps1이 같은 일을 한다.
 package claude
 
 import (
+	"bytes"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -13,6 +15,7 @@ import (
 	"net"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"time"
 
@@ -36,25 +39,29 @@ func Install(dir string) (settings string, err error) {
 		return "", err
 	}
 	defer source.Close()
-	hook := filepath.Join(dir, "exgo-hook")
+	hook := HookPath(dir)
 	if err := replace(hook, 0o700, source); err != nil {
 		return "", err
 	}
 
 	type command struct {
-		Type    string `json:"type"`
-		Command string `json:"command"`
-		Timeout int    `json:"timeout"` // 초
+		Type    string   `json:"type"`
+		Command string   `json:"command"`
+		Args    []string `json:"args,omitempty"` // 있으면 셸을 거치지 않고 Command를 바로 실행한다
+		Timeout int      `json:"timeout"`        // 초
 	}
 	type group struct {
 		Matcher string    `json:"matcher,omitempty"` // 비어 있으면 늘 부른다
 		Hooks   []command `json:"hooks"`
 	}
-	commands := []command{{"command", quote(hook) + " hook " + quote(dir), 5}}
+	commands := []command{{Type: "command", Command: quote(hook) + " hook " + quote(dir), Timeout: 5}}
+	if runtime.GOOS == "windows" { // 사람마다 Git Bash나 PowerShell로 다르게 실행돼서, 셸을 거치지 않는다
+		commands[0].Command, commands[0].Args = hook, []string{"hook", dir}
+	}
 	run := []group{{Hooks: commands}}
 	text, err := json.MarshalIndent(map[string]any{
 		"hooks": map[string][]group{
-			"UserPromptSubmit": run, "Stop": run, "PermissionRequest": run, "StopFailure": run,
+			"UserPromptSubmit": run, "Stop": run, "PermissionRequest": run, "StopFailure": run, "Interrupt": run,
 			// 새로 켰을 때는 받지 않는다. 질문하기 전에는 이어 갈 대화가 없다.
 			"SessionStart": {{Matcher: "resume", Hooks: commands}},
 		},
@@ -64,6 +71,14 @@ func Install(dir string) (settings string, err error) {
 	}
 	settings = filepath.Join(dir, "claude.json")
 	return settings, replace(settings, 0o600, strings.NewReader(string(text)))
+}
+
+// HookPath는 Install이 dir에 놓는, 훅이 부를 프로그램의 자리다.
+func HookPath(dir string) string {
+	if runtime.GOOS == "windows" {
+		return filepath.Join(dir, "exgo-hook.exe") // 이름이 .exe로 끝나야 실행된다
+	}
+	return filepath.Join(dir, "exgo-hook")
 }
 
 // replace는 파일을 따로 다 쓴 다음 한 번에 바꿔 놓는다. 다른 프로그램이 쓰다 만 파일을 읽지 않게 한다.
@@ -126,8 +141,14 @@ func parse(input io.Reader) (*message.Claude, error) {
 		Directory string `json:"cwd"`
 		Prompt    string `json:"prompt"`
 		Answer    string `json:"last_assistant_message"`
+		Tool      string `json:"tool_name"`
 	}
-	if err := json.NewDecoder(input).Decode(&event); err != nil {
+	text, err := io.ReadAll(input)
+	if err != nil {
+		return nil, err
+	}
+	// 윈도우의 PowerShell 5.1은 Claude가 콘솔을 UTF-8로 바꿔 둔 뒤에는, 보내는 글의 맨 앞에 UTF-8이라는 표시(BOM)를 붙인다.
+	if err := json.Unmarshal(bytes.TrimPrefix(text, []byte("\ufeff")), &event); err != nil {
 		return nil, err
 	}
 	stored := event.Name == "UserPromptSubmit" || event.Name == "Stop"
@@ -141,9 +162,13 @@ func parse(input io.Reader) (*message.Claude, error) {
 	case "Stop":
 		news.Event, news.Text = message.Answered, event.Answer
 	case "PermissionRequest":
-		news.Event = message.Waiting
+		news.Event, news.Tool = message.Waiting, event.Tool
 	case "StopFailure":
 		news.Event = message.Failed
+	case "Interrupt":
+		news.Event = message.Stopped
+	case "SessionEnd": // hooks.ps1이 보낸다
+		news.Event = message.Closed
 	case "SessionStart":
 		news.Event = message.Resumed
 	default:

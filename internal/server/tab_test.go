@@ -207,7 +207,7 @@ func TestClaudeAlerts(t *testing.T) {
 	}
 	check := func(when, want string) {
 		t.Helper()
-		if got := a.tabs[0].alert(); got != want {
+		if got, _ := a.tabs[0].alert(); got != want {
 			t.Errorf("%s: 표시가 %q, 기대한 값 %q", when, got, want)
 		}
 	}
@@ -234,11 +234,13 @@ func TestClaudeAlerts(t *testing.T) {
 	keys.press([]byte(commandKey + "2" + commandKey + "1"))
 	check("보기만 하고 답하지 않으면", alertWaiting)
 	keys.press([]byte("1"))
-	check("답하면", "")
+	check("허락하면 이어서 일한다", alertWorking)
+	hear(hidden, message.Stopped)
+	check("중단하면", "")
 	hear(hidden, message.Failed)
 	check("오류로 멈추면", alertWaiting)
 	a.mu.Lock()
-	hidden.Alert = alertWaiting
+	setAlert(hidden, alertWorking, statusWorking)
 	a.mu.Unlock()
 	hidden.Write([]byte("\x03"))
 	waitFor(t, "claude가 꺼지면 표시도 사라져야 한다", func() bool {
@@ -247,4 +249,70 @@ func TestClaudeAlerts(t *testing.T) {
 		return hidden.Alert == ""
 	})
 	a.hearClaude(&message.Claude{Pane: "닫힌 칸", Event: message.Waiting}) // 탈이 없어야 한다
+}
+
+// 앱에서는 보고 있는 탭에도 Claude가 무엇을 하는지 나와야 한다. zsh가 없는 윈도우에서도 돈다.
+func TestClaudeStatus(t *testing.T) {
+	a := startOne(t, t.TempDir(), "/bin/sh", 80)
+	a.mu.Lock()
+	a.desktop = true
+	a.startFeeds()
+	p := a.active.panes[0]
+	a.mu.Unlock()
+	d := desk{app: a}
+	check := func(when, alert, status string) {
+		t.Helper()
+		a.mu.Lock()
+		defer a.mu.Unlock()
+		if tab := a.state().Tabs[0]; tab.Alert != alert || tab.Status != status || tab.Panes[0].Status != status {
+			t.Errorf("%s: 표시가 %+v, 기대한 값 %q %q", when, tab, alert, status)
+		}
+	}
+	hear := func(event message.Event, tool string) {
+		a.hearClaude(&message.Claude{Pane: p.Key, Event: event, Tool: tool, Prompt: "1"})
+	}
+	press := func(keys string) { d.do(message.Action{Do: "input", Pane: p.Key, Text: keys}) }
+
+	hear(message.Asked, "")
+	check("질문하면", alertWorking, "작업 중")
+	press("x")
+	check("답하는 동안 입력해도", alertWorking, "작업 중")
+	hear(message.Waiting, "Edit")
+	check("파일을 바꾸려고 하면", alertWaiting, "변경 확인")
+	press("\x1b[B")
+	press("\x1b[I")
+	check("방향키나 창을 눌렀다는 신호는 대답이 아니다", alertWaiting, "변경 확인")
+	d.do(message.Action{Do: "focus", Pane: p.Key})
+	press("\x1b[<0;3;3M")
+	check("칸을 고르느라 누른 것은 대답이 아니다", alertWaiting, "변경 확인")
+	press("\x1b[<0;3;3M")
+	check("선택지를 누르면", alertWorking, "작업 중")
+	hear(message.Waiting, "Edit")
+	press("1")
+	check("허락하면", alertWorking, "작업 중")
+	hear(message.Waiting, "AskUserQuestion")
+	check("질문을 받으면", alertWaiting, "질문")
+	press("글")
+	check("대답을 적는 동안", alertWaiting, "질문")
+	press("\r")
+	check("대답하면", alertWorking, "작업 중")
+	hear(message.Waiting, "Bash")
+	check("명령을 허락받으려고 하면", alertWaiting, "허락 요청")
+	press("\x1b")
+	check("거절하면", "", "")
+	hear(message.Asked, "")
+	hear(message.Answered, "")
+	check("보고 있던 탭의 답변이 끝나면", alertDone, "완료")
+	press("다")
+	check("다음 질문을 적으면", "", "")
+	hear(message.Asked, "")
+	hear(message.Stopped, "")
+	check("중단하면", "", "")
+	hear(message.Failed, "")
+	check("오류가 나면", alertWaiting, "오류")
+	press("다")
+	check("오류를 보고 입력하면", "", "")
+	hear(message.Asked, "")
+	hear(message.Closed, "")
+	check("Claude가 꺼지면", "", "")
 }

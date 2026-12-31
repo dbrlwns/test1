@@ -35,7 +35,8 @@ type State struct {
 
 type Tab struct {
 	Name    string      `json:"name"`
-	Alert   string      `json:"alert"`
+	Alert   string      `json:"alert"`  // Claude에게 생긴 일의 표시
+	Status  string      `json:"status"` // 그 일을 짧게 쓴 말
 	Panes   []PaneState `json:"panes"`
 	Focus   int         `json:"focus"`
 	Stacked bool        `json:"stacked"`
@@ -46,6 +47,7 @@ type Tab struct {
 type PaneState struct {
 	Key     string `json:"key"`
 	Alert   string `json:"alert"`
+	Status  string `json:"status"`
 	Private bool   `json:"private"`
 	Records bool   `json:"records"`
 }

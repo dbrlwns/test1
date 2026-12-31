@@ -129,9 +129,10 @@ func (a *app) state() *message.State {
 		s.Problem = a.unavailable.Error()
 	}
 	for _, t := range a.tabs {
-		tab := message.Tab{Name: t.name(), Alert: t.alert(), Focus: t.focus, Stacked: t.stacked, Ratio: t.ratio, Zoomed: t.zoomed}
+		alert, status := t.alert()
+		tab := message.Tab{Name: t.name(), Alert: alert, Status: status, Focus: t.focus, Stacked: t.stacked, Ratio: t.ratio, Zoomed: t.zoomed}
 		for _, p := range t.panes {
-			tab.Panes = append(tab.Panes, message.PaneState{Key: p.Key, Alert: p.Alert, Private: p.Private(), Records: p.Records()})
+			tab.Panes = append(tab.Panes, message.PaneState{Key: p.Key, Alert: p.Alert, Status: p.Status, Private: p.Private(), Records: p.Records()})
 		}
 		s.Tabs = append(s.Tabs, tab)
 	}
@@ -154,6 +155,8 @@ type desk struct {
 	asked  *pane.Pane // 명령이 실행 중인데도 닫을지 물어본 칸
 	search *search    // 마지막으로 찾은 기록. 그리는 일은 앱이 하므로 찾고 지우는 데만 쓴다
 	number int        // 몇 번째로 찾은 것인지
+
+	visited string // 방금 고른 칸. 고르느라 누른 마우스가 뒤따라 들어온다
 }
 
 // do는 앱이 시킨 일을 한다. 바로 답할 것이 있으면 돌려준다. 탭과 칸이 바뀐 것은 serve가 따로 알린다.
@@ -182,8 +185,14 @@ func (d *desk) do(m message.Action) *message.Update {
 	case "input":
 		a.mu.Lock()
 		_, p := a.find(m.Pane)
-		if p != nil && p.Alert != "" {
-			p.Alert = "" // 사용자가 보고 답했다
+		keys := m.Text
+		if strings.HasPrefix(keys, "\x1b[<0;") && strings.HasSuffix(keys, "M") { // 마우스 왼쪽 단추를 눌렀다
+			if d.visited != m.Pane {
+				keys = "\r" // 보러 온 것이 아니라 Claude의 선택지를 고른 것이다
+			}
+			d.visited = ""
+		}
+		if p != nil && answer(p, keys) {
 			a.requestDraw()
 		}
 		a.mu.Unlock()
@@ -192,6 +201,7 @@ func (d *desk) do(m message.Action) *message.Update {
 		}
 	case "focus":
 		a.focusPane(m.Pane)
+		d.visited = m.Pane
 	case "newTab":
 		a.addTab()
 	case "tab":
