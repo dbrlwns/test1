@@ -126,7 +126,7 @@ func (b *bridge) menu() *application.Menu {
 	add(view, "글자 작게", "Cmd+-", "smaller")
 	add(view, "글자 원래 크기로", "Cmd+0", "normal")
 	view.AddSeparator()
-	add(view, "글꼴과 색", "Cmd+,", "settings")
+	add(view, "설정", "Cmd+,", "settings")
 
 	move := menu.AddSubmenu("이동")
 	add(move, "다음 칸", "Cmd+]", "nextPane")

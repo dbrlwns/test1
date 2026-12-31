@@ -61,6 +61,8 @@ kbd { font: inherit; color: var(--muted); }
 .panes:not(.active), .panes.zoomed .pane:not(.focused) { visibility: hidden; transform: translateX(-200vw); }
 .panes.stacked { flex-direction: column; }
 .pane { position: relative; min-width: 0; min-height: 0; flex: 1 1 0; padding: 8px 4px 6px 12px; }
+[data-padding="narrow"] .pane { padding: 3px 2px 2px 5px; }
+[data-padding="wide"] .pane { padding: 20px 14px 16px 24px; }
 /* 크게 볼 때 가려진 칸도 display로 빼지 않는다. 화면에서 빼면 글자 크기를 잴 수 없어서, 되돌렸을 때 크기를 잘못 맞춘다. */
 .panes.zoomed .divider { visibility: hidden; }
 .panes.zoomed .pane.focused { position: absolute; inset: 0; }
@@ -91,9 +93,18 @@ section[role] { position: fixed; inset: 0; z-index: 30; display: flex; justify-c
 }
 .card button { justify-self: end; background: var(--raised); border: 1px solid var(--line); }
 
+#settings .card { width: min(400px, calc(100% - 48px)); max-height: calc(100% - 48px); overflow-y: auto; }
+#settings fieldset { display: grid; gap: 10px; margin: 0; padding: 12px 0 0; border: 0; border-top: 1px solid var(--line); }
+#settings legend { float: left; margin-bottom: 2px; padding: 0; font-size: 12px; color: var(--muted); } /* float가 아니면 위의 선 위에 걸쳐 그려진다 */
+#settings legend small { margin-left: 6px; padding: 1px 7px; border-radius: 99px; border: 1px solid var(--line); }
+#settings fieldset:disabled label, #settings fieldset:disabled .line { opacity: .5; }
+#settings .line { display: flex; justify-content: space-between; align-items: center; }
+#settings [type="checkbox"] { width: 16px; height: 16px; margin: 0; accent-color: var(--accent); }
+#tabColor { display: flex; gap: 8px; }
+#tabColor button { width: 20px; height: 20px; padding: 0; border-radius: 50%; background: var(--color, transparent); }
 #guide .card { width: min(780px, calc(100% - 48px)); max-height: calc(100% - 48px); overflow-y: auto; outline: 0; }
 [data-system="windows"] #guide .card { width: min(960px, calc(100% - 48px)); }
-#guide header { display: flex; justify-content: space-between; align-items: center; }
+.card header { display: flex; justify-content: space-between; align-items: center; }
 .keys { display: grid; grid-template-columns: 1fr 1fr; gap: 0 32px; }
 .keys h3 { margin: 12px 0 6px; font-size: 12px; font-weight: 500; color: var(--muted); }
 .keys div > h3:first-child { margin-top: 0; }

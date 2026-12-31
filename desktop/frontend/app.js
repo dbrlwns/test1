@@ -4,6 +4,7 @@ import * as frame from "./frame.js";
 import * as history from "./history.js";
 import { commandOf, label, windows } from "./keys.js";
 import { change, choice, onChange } from "./look.js";
+import * as settings from "./settings.js";
 import { Pane } from "./terminal.js";
 
 const $ = (id) => document.getElementById(id);
@@ -40,7 +41,7 @@ function run(name) {
 // commands는 메뉴(desktop/main.go의 menu)에서 고른 일 중에 서버에 바로 넘기지 않는 것이다.
 const commands = {
   history: () => (history.isOpen() ? history.close() : history.open()),
-  settings: () => openSettings(),
+  settings: () => settings.open(active()?.name ?? ""),
   guide: () => ($("guide").hidden ? openGuide() : closeGuide()),
   bigger: () => change({ fontSize: choice.fontSize + 1 }),
   smaller: () => change({ fontSize: choice.fontSize - 1 }),
@@ -48,7 +49,7 @@ const commands = {
   nextPane: () => step(+1),
   previousPane: () => step(-1),
   // 떠 있는 창을 닫으려다 칸을 닫지 않게 한다. 연결이 끝났다는 창은 닫을 것이 없다.
-  close: () => (dialog() ? { history: history.close, settings: closeSettings, guide: closeGuide }[dialog().id]?.() : send("close")),
+  close: () => (dialog() ? { history: history.close, settings: settings.close, guide: closeGuide }[dialog().id]?.() : send("close")),
 };
 for (let i = 1; i <= 9; i++) commands[`tab${i}`] = () => send("tab", { number: i });
 
@@ -173,28 +174,11 @@ function divider(box) {
   return line;
 }
 
-// ---- 글꼴과 색 ----
+// ---- 설정 ----
 
-function openSettings() {
-  $("font").value = choice.font;
-  $("fontSize").value = choice.fontSize;
-  $("theme").value = choice.theme;
-  $("settings").hidden = false;
-  $("font").focus();
-}
-
-function closeSettings() {
-  $("settings").hidden = true;
-  focused()?.terminal.focus();
-}
-
-for (const id of ["font", "fontSize", "theme"]) {
-  $(id).addEventListener("change", () => change({ [id]: id === "fontSize" ? Number($(id).value) : $(id).value }));
-}
-$("settings").addEventListener("submit", (event) => { event.preventDefault(); closeSettings(); });
-$("settings").addEventListener("mousedown", (event) => { if (event.target === $("settings")) closeSettings(); });
+settings.setup(() => focused()?.terminal.focus());
 onChange(() => {
-  $("fontSize").value = choice.fontSize; // 이 창을 띄운 채 ⌘+를 눌렀거나, 고를 수 없는 크기를 적었을 때
+  settings.show(); // 이 창을 띄운 채 ⌘+를 눌렀거나, 고를 수 없는 크기를 적었을 때
   for (const pane of panes.values()) pane.restyle();
 });
 
@@ -215,7 +199,7 @@ function closeGuide() {
 onPress($("help"), openGuide);
 $("closeGuide").addEventListener("click", closeGuide);
 $("guide").addEventListener("mousedown", (event) => { if (event.target === $("guide")) closeGuide(); });
-for (const [id, close] of [["settings", closeSettings], ["guide", closeGuide]]) {
+for (const [id, close] of [["settings", settings.close], ["guide", closeGuide]]) {
   $(id).addEventListener("keydown", (event) => {
     if (event.key !== "Escape") return;
     event.preventDefault(); // 닫으면 터미널이 입력을 받는다. 막지 않으면 이 Esc가 셸로도 들어가 다음 글자를 삼킨다.

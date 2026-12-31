@@ -34,7 +34,7 @@ export class Pane {
     this.element.append(this.screen, this.badges);
 
     this.terminal = new Terminal({
-      ...look(), allowProposedApi: true, scrollback: 10000, cursorBlink: true, macOptionClickForcesSelection: true,
+      ...look(), allowProposedApi: true, scrollback: 10000, macOptionClickForcesSelection: true,
     });
     this.fitter = new FitAddon();
     this.terminal.loadAddon(this.fitter);

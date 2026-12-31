@@ -1,6 +1,6 @@
-// 글꼴과 색. 이 컴퓨터에만 저장한다.
+// 글꼴, 커서, 색처럼 보이는 것. 이 컴퓨터에만 저장한다. 고르는 창은 settings.js에 있다.
 const saved = JSON.parse(localStorage.getItem("look") ?? "{}");
-export const choice = { font: "", fontSize: 13, theme: "system", ...saved };
+export const choice = { font: "", fontSize: 13, lineHeight: 1.15, cursor: "block", blink: true, theme: "system", padding: "normal", ...saved };
 
 const dark = {
   background: "#18191c", foreground: "#e6e4df", cursor: "#e6e4df", cursorAccent: "#18191c", selectionBackground: "#3d5573",
@@ -20,7 +20,8 @@ export function look() {
   const font = choice.font.trim().replaceAll('"', "");
   return {
     fontFamily: `${font ? `"${font}", ` : ""}ui-monospace, Menlo, "Cascadia Mono", Consolas, "Apple SD Gothic Neo", "Malgun Gothic", monospace`,
-    fontSize: choice.fontSize, lineHeight: 1.15,
+    fontSize: choice.fontSize, lineHeight: choice.lineHeight,
+    cursorStyle: choice.cursor, cursorBlink: choice.blink,
     theme: themeName() === "light" ? light : dark,
     minimumContrastRatio: themeName() === "light" ? 4.5 : 1, // 어두운 화면에 맞춘 색을 쓰는 프로그램도 읽을 수 있게
   };
@@ -30,6 +31,7 @@ export function look() {
 export function change(values) {
   Object.assign(choice, values);
   choice.fontSize = Math.min(Math.max(Math.round(choice.fontSize) || 13, 8), 32);
+  choice.lineHeight = Math.min(Math.max(Number(choice.lineHeight) || 1.15, 1), 2);
   localStorage.setItem("look", JSON.stringify(choice));
   apply();
 }
@@ -52,5 +54,6 @@ function apply() {
 function dress() {
   const root = document.documentElement;
   root.dataset.theme = themeName();
+  root.dataset.padding = choice.padding;
   root.style.setProperty("--scale", Math.max(Math.min(choice.fontSize / 13, innerWidth / 640, innerHeight / 420), 1));
 }
