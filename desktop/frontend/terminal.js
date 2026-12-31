@@ -20,6 +20,16 @@ const graphics = windows && (() => {
   return Boolean(context);
 })();
 
+// xterm.js는 █나 ▛ 같은 글자를 칸의 8분의 1 단위로 나눠 네모로 그린다. 글자 크기에 따라 경계가 4.5픽셀 같은 자리에 걸리면
+// 맞닿은 네모 사이로 배경이 한 줄 비친다. 모든 경계를 같은 방법으로 반올림해서 틈이 없게 한다.
+if (graphics) {
+  const { fillRect } = CanvasRenderingContext2D.prototype;
+  CanvasRenderingContext2D.prototype.fillRect = function (x, y, width, height) {
+    const left = Math.round(x), top = Math.round(y);
+    fillRect.call(this, left, top, Math.max(Math.round(x + width) - left, 1), Math.max(Math.round(y + height) - top, 1));
+  };
+}
+
 const ruler = document.createElement("canvas").getContext("2d"); // 글자의 너비를 재는 데만 쓴다
 
 export class Pane {
