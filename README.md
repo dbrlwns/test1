@@ -58,7 +58,7 @@ exGo/
 │       ├── history.js       기록 찾기 화면
 │       ├── look.js          글꼴과 색
 │       ├── bridge.js        bridge.go와 이야기해요
-│       └── xterm/           xterm.js 6.0.0. 남이 만든 것이라 고치지 않아요
+│       └── xterm/           xterm.js 6.0.0과 부품들. 남이 만든 것이라 고치지 않아요
 └── internal/
     ├── client/
     │   ├── connect.go       서버에 접속하고, 없으면 띄워요. 앱도 써요

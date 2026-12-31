@@ -107,6 +107,7 @@ function arrange(box, tab, visible) {
   if (tab.panes.length < 2) line?.remove();
   else if (!line || line.previousElementSibling !== first) first.after(line ?? divider(box));
   for (const pane of created) pane.open(); // 자리를 다 잡은 다음에 열어야 크기를 바르게 잰다
+  tab.panes.forEach((p, i) => panes.get(p.key).show(visible && (!tab.zoomed || i === tab.focus)));
 }
 
 function badges(tab, pane, i) {

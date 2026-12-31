@@ -3,6 +3,7 @@ import { Terminal } from "./xterm/xterm.mjs";
 import { FitAddon } from "./xterm/addon-fit.mjs";
 import { Unicode11Addon } from "./xterm/addon-unicode11.mjs";
 import { WebLinksAddon } from "./xterm/addon-web-links.mjs";
+import { WebglAddon } from "./xterm/addon-webgl.mjs";
 import { send } from "./bridge.js";
 import { Hangul } from "./hangul.js";
 import { pressed, windows } from "./keys.js";
@@ -10,6 +11,16 @@ import { look } from "./look.js";
 
 // 크기를 바꾸는 간격. 구분선을 끄는 동안 셸이 프롬프트를 다시 그릴 틈을 준다.
 const resizeRest = 100;
+
+// 그래픽 카드로 그릴 수 있는지. 맥에서는 아직 확인하지 못해서 윈도우에서만 쓴다.
+// 그래픽 카드가 없어서 CPU로 흉내 내는 컴퓨터에서는 오히려 느리므로 쓰지 않는다.
+const graphics = windows && (() => {
+  const context = document.createElement("canvas").getContext("webgl2", { failIfMajorPerformanceCaveat: true });
+  context?.getExtension("WEBGL_lose_context")?.loseContext(); // 쓸 수 있는 개수가 정해져 있어서 바로 돌려준다
+  return Boolean(context);
+})();
+
+const ruler = document.createElement("canvas").getContext("2d"); // 글자의 너비를 재는 데만 쓴다
 
 export class Pane {
   constructor(key) {
@@ -50,6 +61,44 @@ export class Pane {
     this.watcher = new ResizeObserver(() => this.fitSoon());
     this.watcher.observe(this.screen);
     this.fit();
+  }
+
+  // show는 칸이 보이면 그래픽 카드로 그리고, 가려지면 그만둔다. 크로미움은 한 번에 16개쯤만 허락하는데 칸은 18개까지 열린다.
+  // xterm.js가 █처럼 이어지는 글자를 글꼴 대신 직접 그려서, Claude의 몸이 줄마다 갈라지지 않는다.
+  show(visible) {
+    if (!graphics || visible === this.visible) return;
+    this.visible = visible;
+    if (visible && !this.plain) {
+      this.painter = new WebglAddon();
+      this.painter.onContextLoss(() => this.giveUp());
+      try {
+        this.terminal.loadAddon(this.painter);
+      } catch {
+        this.giveUp();
+      }
+    } else {
+      this.painter?.dispose();
+      this.painter = undefined;
+    }
+    this.space();
+    if (visible) this.fit(); // 그리는 방법에 따라 글자의 너비가 조금 다르다
+  }
+
+  // giveUp은 그래픽 카드를 쓸 수 없게 됐을 때 원래 방식으로 돌아간다.
+  giveUp() {
+    this.plain = true;
+    this.painter?.dispose();
+    this.painter = undefined;
+    this.space();
+    this.fit();
+  }
+
+  // space는 글자의 너비를 맞춘다. 그래픽 카드로 그릴 때는 xterm.js가 7.5픽셀을 7로 내려서 글자가 붙어 보인다. 반올림한 너비가 되게 한다.
+  space() {
+    const { fontSize, fontFamily } = this.terminal.options;
+    ruler.font = `${fontSize}px ${fontFamily}`;
+    const width = ruler.measureText("W").width * devicePixelRatio;
+    this.terminal.options.letterSpacing = this.painter ? Math.round(width) - Math.floor(width) : 0;
   }
 
   type(text) {
@@ -110,6 +159,7 @@ export class Pane {
 
   fit() {
     if (!this.screen.clientWidth || !this.screen.clientHeight) return; // 창이 아직 그려지지 않았다
+    if (graphics && !this.visible && this.cols) return; // 가려진 칸은 보일 때 맞춘다. 지금 맞추면 보일 때 또 바뀐다
     this.fitter.fit();
     const { cols, rows } = this.terminal;
     if (cols === this.cols && rows === this.rows) return;
@@ -119,6 +169,7 @@ export class Pane {
 
   restyle() {
     Object.assign(this.terminal.options, look());
+    this.space();
     this.fit();
   }
 
