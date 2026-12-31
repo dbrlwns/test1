@@ -64,7 +64,10 @@ export class Pane {
     // WebKit은 빈칸 대신 모양만 같은 다른 글자(U+00A0)를 줄 때가 있다. 셸은 그것을 빈칸으로 보지 않는다.
     terminal.onData((text) => this.type(text === "\u00a0" ? " " : text));
     terminal.onBinary((text) => this.type(text));
-    if (windows) this.copyForClaude();
+    if (windows) {
+      this.steadyClicks();
+      this.copyForClaude();
+    }
     this.screen.addEventListener("mouseup", () => {
       const text = terminal.getSelection(); // 터미널 판처럼 끌면 바로 복사한다
       if (text.trim()) send("copy", { text: this.picked ? withoutMarks(text) : text });
@@ -112,6 +115,37 @@ export class Pane {
     this.terminal.options.letterSpacing = this.painter ? Math.round(width) - Math.floor(width) : 0;
   }
 
+  // wait은 Claude가 허락이나 대답을 기다리는지 적어 둔다.
+  wait(waiting) {
+    if (this.asking && !waiting) this.askedAt = performance.now();
+    this.asking = waiting;
+  }
+
+  // choosing은 화면에 선택지가 떠 있을 만한지 알려 준다. 빗나간 자리를 눌러도 서버는 대답한 것으로 보므로, 조금 더 그렇다고 본다.
+  choosing() {
+    return this.asking || performance.now() - this.askedAt < 1500;
+  }
+
+  // steadyClicks는 누르는 동안 마우스가 살짝 밀려도 제자리에서 눌렀다 뗀 것으로 바꾼다. Claude Code(2.1.358)는 한 칸만
+  // 밀려도 끌기로 봐서, 선택지를 눌러도 아무 일이 없다. slip보다 멀리 가면 정말 끄는 것이므로 그대로 넘긴다.
+  steadyClicks() {
+    const slip = 12;
+    let start = null;
+    this.screen.addEventListener("mousedown", (event) => { start = this.claude && event.button === 0 && !event.shiftKey ? event : null; }, true);
+    // xterm.js는 누른 뒤의 움직임을 document에서 듣는다. 그보다 먼저 받으려고 window에서 듣는다.
+    const steady = (event) => {
+      if (!start || !event.isTrusted) return;
+      if (Math.hypot(event.clientX - start.clientX, event.clientY - start.clientY) > slip) { start = null; return; }
+      event.stopImmediatePropagation();
+      if (event.type !== "mouseup") return;
+      const { clientX, clientY, screenX, screenY, detail } = start;
+      start = null;
+      event.target.dispatchEvent(new MouseEvent("mouseup", { bubbles: true, cancelable: true, view: window, detail, clientX, clientY, screenX, screenY, button: 0 }));
+    };
+    this.listening = new AbortController();
+    for (const type of ["mousemove", "mouseup"]) window.addEventListener(type, steady, { capture: true, signal: this.listening.signal });
+  }
+
   // copyForClaude는 Claude에서 두 번 누르면 단어를, 세 번 누르면 줄을 여기서 바로 복사한다. 윈도우의 Claude Code(2.1.358)는
   // 복사할 때마다 PowerShell을 새로 켜서, 빠르게 반복하면 버벅인다. 첫 번째 누르기와 끌기, 휠은 그대로 Claude가 받는다.
   copyForClaude() {
@@ -120,7 +154,7 @@ export class Pane {
       if (event.shiftKey) return; // 아래에서 다시 보낸 것이거나, 사용자가 직접 xterm.js로 고르는 것이다
       // 빠르게 반복하면 매번의 첫 번째 누르기가 Claude에게는 두 번 누르기로 보인다. 그래서 방금 복사했으면 첫 번째도 넘기지 않는다.
       const again = event.timeStamp - this.pickedAt < 700;
-      this.picked = this.claude && event.button === 0 && (event.detail > 1 || again) && terminal.modes.mouseTrackingMode !== "none";
+      this.picked = this.claude && event.button === 0 && (event.detail > 1 || again) && !this.choosing() && terminal.modes.mouseTrackingMode !== "none";
       if (!this.picked) return;
       this.pickedAt = event.timeStamp;
       event.stopImmediatePropagation();
@@ -210,6 +244,7 @@ export class Pane {
   close() {
     clearTimeout(this.timer);
     this.watcher?.disconnect();
+    this.listening?.abort();
     this.terminal.dispose();
     this.element.remove();
     for (const done of this.waiting) done();

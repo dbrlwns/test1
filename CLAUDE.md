@@ -202,7 +202,7 @@ CGO_ENABLED=0 GOOS=windows go vet ./...
 - Wails 3.2.0의 윈도우판은 `/ [ ] = - ,`와 Enter가 든 메뉴 단축키를 알아듣지 못한다(누른 키를 `oem_2`, `return`으로 부른다). 그래서 메뉴를 만들지 않고 `keys.js`가 단축키를 받는다. 화면의 글은 맥의 단축키로 쓰고 `label`로 바꾼다.
 - 제목 줄이 없다(`Frameless`). 창 단추와 두 번 눌러 최대화하기는 `frame.js`가, 끌어서 옮기기와 가장자리로 크기 바꾸기는 Wails가 한다. 탭 줄에 새로 넣는 단추는 `--wails-draggable: no-drag`여야 누를 수 있다(`#bar button`이면 된다). Wails의 `WebView2CompositionHosting`을 켜면 윈도우가 창 단추를 직접 다루지만, 웹 화면을 얹는 방법이 바뀌어 한글 입력을 다시 확인해야 해서 쓰지 않았다.
 - `taskbar_windows.go`는 최대화한 창을 한 픽셀 줄인다. 화면을 빈틈없이 덮으면 자동으로 숨는 작업 표시줄이 올라오지 않을 수 있다.
-- 윈도우의 Claude Code(2.1.358)는 복사할 때마다 PowerShell을 켠다. 그래서 Claude가 켜진 칸(`PaneState.Claude`)의 두 번, 세 번 누르기는 `terminal.js`의 `copyForClaude`가 가로채 xterm.js로 고른다. Claude Code가 고쳐지면 지운다. 복사를 시험할 때는 사용자의 클립보드를 바꾸지 않게 한다.
+- 윈도우의 Claude Code(2.1.358)는 복사할 때마다 PowerShell을 켠다. 그래서 Claude가 켜진 칸(`PaneState.Claude`)의 두 번, 세 번 누르기는 `terminal.js`의 `copyForClaude`가 가로채 xterm.js로 고른다. 대답을 기다리는 동안(`choosing`)에는 선택지를 누르는 것일 수 있어 가로채지 않는다. 한 칸만 밀려도 끌기로 보는 것은 `steadyClicks`가 막는다. Claude Code가 고쳐지면 지운다. 복사를 시험할 때는 사용자의 클립보드를 바꾸지 않게 한다.
 - 보이는 칸은 WebGL로 그린다(`terminal.js`의 `show`). 크로미움이 한 번에 16개쯤만 허락하므로 가려지면 끈다. 그릴 때와 끌 때 글자의 너비가 달라서, 가려진 칸의 크기는 보일 때 맞춘다. `addon-webgl.mjs`는 xterm.js와 판을 함께 올린다(6.0.0에는 0.19.0). 글자 모양을 바꾸면 기본 글꼴뿐 아니라 D2Coding으로도 확인한다.
 - 윈도우의 웹 화면은 크로미움이라 `hangul.js`를 쓰지 않는다.
 - 서버를 띄울 때 `CREATE_NEW_PROCESS_GROUP`을 쓰지 않는다. Ctrl+C를 무시하는 설정이 셸이 켠 프로그램까지 내려간다.
