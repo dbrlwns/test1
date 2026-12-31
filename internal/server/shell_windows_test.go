@@ -35,6 +35,16 @@ func TestPowerShellPane(t *testing.T) {
 	in("새 탭은 옮겨 간 폴더에서 열려야 한다")
 
 	second := a.focused()
+	d.do(message.Action{Do: "input", Pane: second.Key, Text: "function claude { Start-Sleep 1 }\rclaude --resume x\r"})
+	shown := func(want bool) func() bool {
+		return func() bool {
+			a.mu.Lock()
+			defer a.mu.Unlock()
+			return a.state().Tabs[1].Panes[0].Claude == want
+		}
+	}
+	waitFor(t, "Claude가 켜졌다고 앱에 알려야 한다", shown(true))
+	waitFor(t, "꺼진 것도 알려야 한다", shown(false))
 	d.do(message.Action{Do: "input", Pane: second.Key, Text: "Start-Sleep 60\r"})
 	waitFor(t, "실행 중인 명령이 탭 이름에 나와야 한다", func() bool {
 		a.mu.Lock()

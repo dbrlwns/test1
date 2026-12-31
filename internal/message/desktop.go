@@ -53,6 +53,7 @@ type PaneState struct {
 	Status  string `json:"status"`
 	Private bool   `json:"private"`
 	Records bool   `json:"records"` // 이 칸에서 한 일을 기록한다
+	Claude  bool   `json:"claude"`  // Claude가 켜져 있다
 }
 
 // Output은 칸 하나의 셸이 출력한 것이다.

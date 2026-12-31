@@ -100,6 +100,7 @@ function arrange(box, tab, visible) {
       box.append(pane.element);
     }
     pane.element.classList.toggle("focused", i === tab.focus);
+    pane.claude = p.claude;
     pane.element.style.flexGrow = tab.panes.length < 2 ? 1 : i === 0 ? tab.ratio : 1 - tab.ratio;
     pane.badges.replaceChildren(...badges(tab, p, i).map((text) => Object.assign(document.createElement("span"), { textContent: text })));
   });

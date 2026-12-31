@@ -134,13 +134,20 @@ func (t *tab) label() string { return cmp.Or(t.title, t.name()) }
 func (t *tab) name() string {
 	p := t.focused()
 	name := filepath.Base(p.Folder())
-	for _, word := range strings.Fields(p.Command()) {
-		if !strings.Contains(word, "=") && word != "&" { // LANG=ko claude처럼 앞에 붙은 설정과, PowerShell의 실행 기호는 건너뛴다
-			name += "·" + filepath.Base(word)
-			break
-		}
+	if running := program(p); running != "" {
+		name += "·" + running
 	}
 	return printable(name)
+}
+
+// program은 칸에서 실행 중인 프로그램의 이름이다. 없거나 알 수 없으면 비어 있다.
+func program(p *pane.Pane) string {
+	for _, word := range strings.Fields(p.Command()) {
+		if !strings.Contains(word, "=") && word != "&" { // LANG=ko claude처럼 앞에 붙은 설정과, PowerShell의 실행 기호는 건너뛴다
+			return filepath.Base(word)
+		}
+	}
+	return ""
 }
 
 // printable은 보이지 않는 글자를 뺀다. 이름에 든 신호가 진짜 터미널로 나가면 안 된다.

@@ -64,9 +64,10 @@ export class Pane {
     // WebKit은 빈칸 대신 모양만 같은 다른 글자(U+00A0)를 줄 때가 있다. 셸은 그것을 빈칸으로 보지 않는다.
     terminal.onData((text) => this.type(text === "\u00a0" ? " " : text));
     terminal.onBinary((text) => this.type(text));
+    if (windows) this.copyForClaude();
     this.screen.addEventListener("mouseup", () => {
       const text = terminal.getSelection(); // 터미널 판처럼 끌면 바로 복사한다
-      if (text.trim()) send("copy", { text });
+      if (text.trim()) send("copy", { text: this.picked ? withoutMarks(text) : text });
     });
     this.watcher = new ResizeObserver(() => this.fitSoon());
     this.watcher.observe(this.screen);
@@ -109,6 +110,29 @@ export class Pane {
     ruler.font = `${fontSize}px ${fontFamily}`;
     const width = ruler.measureText("W").width * devicePixelRatio;
     this.terminal.options.letterSpacing = this.painter ? Math.round(width) - Math.floor(width) : 0;
+  }
+
+  // copyForClaude는 Claude에서 두 번 누르면 단어를, 세 번 누르면 줄을 여기서 바로 복사한다. 윈도우의 Claude Code(2.1.358)는
+  // 복사할 때마다 PowerShell을 새로 켜서, 빠르게 반복하면 버벅인다. 첫 번째 누르기와 끌기, 휠은 그대로 Claude가 받는다.
+  copyForClaude() {
+    const { terminal, screen } = this;
+    screen.addEventListener("mousedown", (event) => {
+      if (event.shiftKey) return; // 아래에서 다시 보낸 것이거나, 사용자가 직접 xterm.js로 고르는 것이다
+      // 빠르게 반복하면 매번의 첫 번째 누르기가 Claude에게는 두 번 누르기로 보인다. 그래서 방금 복사했으면 첫 번째도 넘기지 않는다.
+      const again = event.timeStamp - this.pickedAt < 700;
+      this.picked = this.claude && event.button === 0 && (event.detail > 1 || again) && terminal.modes.mouseTrackingMode !== "none";
+      if (!this.picked) return;
+      this.pickedAt = event.timeStamp;
+      event.stopImmediatePropagation();
+      event.preventDefault();
+      // Shift를 누른 것처럼 다시 보내면, xterm.js가 Claude에게 넘기지 않고 스스로 고른다.
+      const { detail, clientX, clientY, screenX, screenY, button, buttons } = event;
+      event.target.dispatchEvent(new MouseEvent("mousedown", { bubbles: true, cancelable: true, view: window, shiftKey: true, detail, clientX, clientY, screenX, screenY, button, buttons }));
+    }, true);
+    // 마우스가 움직였다고 Claude에게 알리면 xterm.js가 고른 표시를 지운다. 다음에 누를 때까지 알리지 않는다.
+    screen.addEventListener("mousemove", (event) => {
+      if (this.picked && !event.buttons && terminal.hasSelection()) event.stopImmediatePropagation();
+    }, true);
   }
 
   type(text) {
@@ -190,6 +214,12 @@ export class Pane {
     this.element.remove();
     for (const done of this.waiting) done();
   }
+}
+
+// withoutMarks는 Claude의 화면에서 고른 줄에서 글이 아닌 것을 뺀다. 줄 앞의 표시와, 오른쪽에 뜬 말풍선(│ … │)이다.
+// 표의 줄도 │로 끝나므로, │로 시작하는 줄은 그대로 둔다.
+export function withoutMarks(text) {
+  return text.trim().replace(/^[●❯⎿✻] +/, "").replace(/^([^│╭╰├].*?) {4,}[│╭╰][^│╭╰]*[│╮╯]$/, "$1").trimEnd();
 }
 
 // 프로그램이 "커서가 어디 있어?"처럼 물으면 서버의 화면 표가 답한다. xterm.js까지 답하면 셸에 이상한 글자가 두 번 들어간다.
