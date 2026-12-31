@@ -145,7 +145,7 @@ function actions(message = "") {
   else {
     bar.append(button(row.kind === "turn" ? "대화 잇기 ⏎" : "다시 쓰기 ⏎", again));
     bar.append(button("복사", copy));
-    if (row.session && !session) bar.append(button("앞뒤 보기", () => enter(row)));
+    if (row.session && !session) bar.append(button("이 칸에서 한 일", () => enter(row)));
   }
   if (session) bar.append(button("돌아가기", leave));
   bar.append(button(label("지우기 ⌘⌫"), () => { asking = true; actions(); }));

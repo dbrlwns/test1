@@ -12,8 +12,12 @@
     <nav id="tabs" aria-label="탭"></nav>
     <button id="add" title="새 탭 ⌘T" aria-label="새 탭">＋</button>
     <span id="space"></span>
-    <button id="find" title="기록 찾기 ⌘F">기록 찾기 <kbd>⌘F</kbd></button>
-    <button id="help" title="단축키 ⌘/">단축키 <kbd>⌘/</kbd></button>
+    <button id="find" title="기록 찾기 ⌘F" aria-label="기록 찾기">
+      <svg viewBox="0 0 16 16"><circle cx="7" cy="7" r="4.5"/><path d="M10.4 10.4 14 14"/></svg>
+    </button>
+    <button id="help" title="단축키 ⌘/" aria-label="단축키">
+      <svg viewBox="0 0 16 16"><rect x="1" y="3.5" width="14" height="9" rx="1.7"/><path d="M4 6.6h0M6.7 6.6h0M9.3 6.6h0M12 6.6h0M5 9.7h6"/></svg>
+    </button>
     <div id="frame" hidden>
       <button id="minimise" tabindex="-1" title="최소화" aria-label="최소화">&#xe921;</button>
       <button id="maximise" tabindex="-1"></button>
