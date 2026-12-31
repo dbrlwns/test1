@@ -14,7 +14,8 @@ export const isOpen = () => !$("history").hidden;
 
 export function setup(onClose) {
   closed = onClose;
-  $("views").append(...views.map((name, i) => button(name, () => { session = null; show(i); })));
+  $("views").prepend(...views.map((name, i) => button(name, () => { session = null; show(i); })));
+  $("views").addEventListener("mousedown", (event) => event.preventDefault()); // 옆의 Tab 표시를 눌러도 찾는 칸이 키를 계속 받는다
   $("word").addEventListener("input", () => find());
   $("history").addEventListener("mousedown", (event) => { if (event.target === $("history")) close(); });
   $("history").addEventListener("keydown", keydown);
@@ -35,7 +36,7 @@ export function close() {
 
 function show(next) {
   view = next;
-  [...$("views").children].forEach((b, i) => b.setAttribute("aria-selected", String(i === view && !session)));
+  $("views").querySelectorAll("button").forEach((b, i) => b.setAttribute("aria-selected", String(i === view && !session)));
   find();
   $("word").focus();
 }

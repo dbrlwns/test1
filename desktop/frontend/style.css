@@ -101,9 +101,10 @@ section[role] { position: fixed; inset: 0; z-index: 30; display: flex; justify-c
 .search { display: flex; align-items: center; padding: 0 16px; }
 #word { flex: 1; min-width: 0; height: 50px; border: 0; outline: 0; background: none; font-size: 16px; user-select: text; -webkit-user-select: text; }
 #size { color: var(--muted); font-size: 12px; white-space: nowrap; }
-#views { display: flex; gap: 2px; padding: 0 12px 10px; border-bottom: 1px solid var(--line); }
+#views { display: flex; align-items: center; gap: 2px; padding: 0 12px 10px; border-bottom: 1px solid var(--line); }
 #views button { color: var(--muted); }
 #views button[aria-selected="true"] { background: var(--raised); color: var(--text); }
+#views kbd { margin-left: 8px; padding: 0 6px; border: 1px solid var(--line); border-radius: 5px; font-size: 11px; }
 .found { flex: 1; min-height: 0; display: grid; grid-template-columns: minmax(220px, 2fr) 3fr; }
 #rows { margin: 0; padding: 6px; list-style: none; overflow-y: auto; border-right: 1px solid var(--line); }
 #rows li { padding: 6px 10px; border-radius: 7px; }
