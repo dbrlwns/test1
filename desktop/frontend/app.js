@@ -1,5 +1,6 @@
 // 창의 시작점. 서버가 알려 준 탭과 칸의 모습(state)대로 화면을 맞춘다. 탭과 칸을 만들고 없애는 일은 서버가 한다.
 import { listen, send } from "./bridge.js";
+import * as frame from "./frame.js";
 import * as history from "./history.js";
 import { commandOf, label, windows } from "./keys.js";
 import { change, choice, onChange } from "./look.js";
@@ -130,14 +131,17 @@ function tabButton(tab, i) {
   return button;
 }
 
-// fitTabs는 탭 이름이 들어갈 자리가 모자라면 Claude의 상태를 글자 없이 점으로만 보여 준다.
+// fitTabs는 탭이 들어갈 자리가 모자라면 덜 중요한 것부터 접는다. Claude의 상태를 점으로만 보여 주고(narrow),
+// 그래도 모자라면 탭의 여백을 줄이고 오른쪽의 기록 찾기와 단축키를 숨긴다(tight).
 function fitTabs() {
-  const tabs = $("tabs");
-  tabs.classList.remove("narrow");
-  tabs.classList.toggle("narrow", [...tabs.children].some((tab) => {
+  const bar = $("bar");
+  const cramped = (room) => [...$("tabs").children].some((tab) => {
     const name = tab.firstChild;
-    return tab.scrollWidth > tab.clientWidth || name.clientWidth < Math.min(name.scrollWidth, 48);
-  }));
+    return tab.scrollWidth > tab.clientWidth || name.clientWidth < Math.min(name.scrollWidth, room);
+  });
+  bar.classList.remove("narrow", "tight");
+  if (cramped(48)) bar.classList.add("narrow");
+  if (cramped(14)) bar.classList.add("tight");
 }
 
 // onPress는 마우스를 누르는 순간 일을 한다. 아주 빨리 눌렀다 떼면 WebKit이 두 신호의 순서를 바꿔 보내서 click이 오지 않는다.
@@ -222,6 +226,7 @@ for (const [id, close] of [["settings", closeSettings], ["guide", closeGuide]]) 
 
 if (windows) {
   document.documentElement.dataset.system = "windows";
+  frame.setup();
   for (const key of document.querySelectorAll("kbd")) key.textContent = label(key.textContent);
   for (const item of document.querySelectorAll("[title]")) item.title = label(item.title);
   // 터미널보다 먼저 받아야 해서, 맨 바깥에서 내려가는 길(capture)에 듣는다.

@@ -24,6 +24,9 @@ import (
 //go:embed frontend
 var files embed.FS
 
+// intercept는 윈도우가 창에 보내는 신호를 Wails보다 먼저 받는다. taskbar_windows.go가 정한다.
+var intercept func(window uintptr, message uint32, wParam, lParam uintptr) (result uintptr, handled bool)
+
 func main() {
 	var err error
 	switch {
@@ -59,6 +62,7 @@ func run() error {
 		Description:       "AI 에이전트를 켜 두고 쓰는 터미널",
 		Assets:            application.AssetOptions{Handler: application.BundledAssetFileServer(frontend)},
 		Mac:               application.MacOptions{ApplicationShouldTerminateAfterLastWindowClosed: true},
+		Windows:           application.WindowsOptions{WndProcInterceptor: intercept},
 		RawMessageHandler: func(_ application.Window, text string, _ *application.OriginInfo) { b.hear(text) },
 	}
 	program, _ := os.Executable()
@@ -77,6 +81,7 @@ func run() error {
 		MinWidth:         480,
 		MinHeight:        320,
 		BackgroundColour: application.NewRGB(24, 25, 28),
+		Frameless:        runtime.GOOS == "windows", // 제목 줄을 없애고 탭 줄과 합친다. 창 단추는 frontend/frame.js가 만든다
 		// HiddenInset은 쓰지 않는다. 맥의 도구 막대가 위쪽 클릭을 가져가서 탭을 누를 수 없다.
 		Mac: application.MacWindow{TitleBar: application.MacTitleBarHidden},
 	})

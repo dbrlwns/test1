@@ -79,6 +79,7 @@ go build -tags production -o desktop\build\exGo-debug.exe .\desktop
 - **실행 중인 명령이 있는 칸을 닫을 때 묻기.** 명령이 도는 중인지 기록으로 알아내서, 지금은 묻지 않고 닫아요.
 - **`cd`로 옮긴 폴더 따라가기.** 새 칸은 셸이 처음 시작한 폴더에서 열려요. PowerShell용 훅이 생기면 폴더도 함께 알 수 있어요.
 - **터미널 판.** 윈도우에는 앱만 있어요.
+- **최대화 단추에 마우스를 올리면 나오는 창 배치 메뉴(윈도우 11).** 단추를 직접 그려서 나오지 않아요. Win+Z를 누르거나 창을 화면 맨 위로 끌면 돼요.
 - **아이콘과 설치 파일.**
 
 ## 맥과 다른 곳
@@ -89,6 +90,7 @@ go build -tags production -o desktop\build\exGo-debug.exe .\desktop
 | 서버를 창에서 떼어 내기 | `client/detach_darwin.go` | `client/detach_windows.go` |
 | 서버를 하나만 돌리기 | `server/lock_darwin.go` | `server/lock_windows.go` |
 | 단축키 | `desktop/main.go`의 `menu` | `desktop/frontend/keys.js` |
+| 창 단추 | 맥이 그려요 | `desktop/frontend/frame.js` |
 | 한글 입력 | `desktop/frontend/hangul.js` | xterm.js가 그대로 처리해요 |
 | 앱 만들기 | `desktop/build.sh` | `desktop/build.ps1` |
 | 기록 폴더 | `~/Library/Application Support/exgo` | `%LocalAppData%\exgo` |

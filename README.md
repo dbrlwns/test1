@@ -46,6 +46,7 @@ exGo/
 │   ├── bridge.go            서버와 화면 사이에서 소식을 전해요
 │   ├── build.sh             exGo.app을 만들어요
 │   ├── build.ps1            윈도우에서 exGo.exe를 만들어요
+│   ├── taskbar_windows.go   창을 최대화해도 숨은 작업 표시줄이 올라오게 해요
 │   ├── hangul.test.mjs      hangul.js의 테스트
 │   ├── guide.test.mjs       단축키 안내와 윈도우 단축키에 빠진 것이 없는지 보는 테스트
 │   └── frontend/            창 안의 화면
@@ -53,6 +54,7 @@ exGo/
 │       ├── terminal.js      칸 하나. 글자는 xterm.js가 그려요
 │       ├── hangul.js        한글이 낱자로 흩어지지 않게 해요
 │       ├── keys.js          윈도우의 단축키
+│       ├── frame.js         윈도우의 창 단추(최소화, 최대화, 닫기)
 │       ├── history.js       기록 찾기 화면
 │       ├── look.js          글꼴과 색
 │       ├── bridge.js        bridge.go와 이야기해요

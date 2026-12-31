@@ -28,7 +28,11 @@ kbd { font: inherit; color: var(--muted); }
 
 /* 맨 위의 탭 줄. 왼쪽에는 맥의 창 단추 세 개가 놓인다. 단추의 자리가 정해져 있어서 높이는 그대로 두고 글자만 키운다. */
 #bar { display: flex; align-items: center; gap: 4px; height: 36px; padding: 0 10px 0 82px; background: var(--bar); --wails-draggable: drag; flex: none; font-size: calc(13px * min(var(--scale), 1.4)); }
-[data-system="windows"] #bar { padding-left: 10px; } /* 윈도우의 창 단추는 이 줄 위에 따로 있다 */
+[data-system="windows"] #bar { padding: 0 0 0 10px; } /* 윈도우의 창 단추는 이 줄의 오른쪽 끝에 있다(frame.js) */
+[data-system="windows"] #space { min-width: 48px; } /* 탭이 많아도 창을 잡아 옮길 자리는 남긴다 */
+#frame { display: flex; align-self: stretch; flex: none; margin-left: 6px; position: relative; z-index: 40; } /* 기록이나 안내가 떠 있어도 누를 수 있게 그 위에 둔다 */
+#frame button { width: 46px; padding: 0; border-radius: 0; font: 10px "Segoe Fluent Icons", "Segoe MDL2 Assets"; }
+#frame #closeWindow:hover { background: #c42b1c; color: #fff; }
 #bar button, #bar .tab { --wails-draggable: no-drag; }
 #tabs { display: flex; gap: 2px; min-width: 0; }
 .tab { display: flex; align-items: center; gap: 7px; min-width: 0; max-width: 20em; padding: 4px 12px; color: var(--muted); }
@@ -43,7 +47,8 @@ kbd { font: inherit; color: var(--muted); }
 .tab[data-alert="!"], .tab[data-alert="!"] .status { color: var(--wait); }
 @keyframes working { to { opacity: .25; } }
 @media (prefers-reduced-motion: reduce) { .tab::before { animation: none !important; } }
-.narrow .status { display: none; } /* app.js의 fitTabs가 정한다 */
+.narrow .status, .tight #find, .tight #help { display: none; } /* app.js의 fitTabs가 정한다 */
+.tight .tab { padding: 4px 5px; gap: 4px; }
 #space { flex: 1; }
 #find, #help { color: var(--muted); white-space: nowrap; }
 
