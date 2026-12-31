@@ -15,7 +15,6 @@ import (
 	"time"
 	"unicode"
 
-	_ "github.com/mattn/go-sqlite3"
 	"golang.org/x/text/unicode/norm"
 )
 
@@ -86,7 +85,7 @@ type History struct {
 func Open(dir string) (*History, error) {
 	// WAL과 대기 시간: 이 프로그램을 여러 창에서 켜도 서로 기다렸다가 저장한다.
 	path := filepath.Join(dir, "history.db")
-	db, err := sql.Open("sqlite3", path+"?_journal_mode=WAL&_busy_timeout=5000&"+wipe)
+	db, err := sql.Open(driver, path+"?_journal_mode=WAL&_busy_timeout=5000&"+wipe)
 	if err != nil {
 		return nil, err
 	}
@@ -154,9 +153,6 @@ func (h *History) insert(id *int64, query string, values ...any) error {
 	return err
 }
 
-// wipe는 지운 내용이 있던 자리를 0으로 덮어쓰게 하는 설정이다. 이것이 없으면 지워도 파일 안에 글자가 남는다.
-const wipe = "_secure_delete=on"
-
 // Delete는 기록 하나를 지운다. 되돌릴 수 없다.
 func (h *History) Delete(e Entry) error {
 	if e.Turn != nil {
@@ -215,7 +211,7 @@ func (h *History) deleteFromBackup(id int64) error {
 	if _, err := os.Stat(h.backup); errors.Is(err, os.ErrNotExist) {
 		return nil
 	}
-	db, err := sql.Open("sqlite3", h.backup+"?_busy_timeout=5000&"+wipe)
+	db, err := sql.Open(driver, h.backup+"?_busy_timeout=5000&"+wipe)
 	if err != nil {
 		return err
 	}
@@ -317,15 +313,13 @@ func (h *History) Find(q Query) ([]Entry, error) {
 	return found, nil
 }
 
-// like는 word가 들어 있는지 견주는 LIKE의 모양을 만든다. LIKE에서 %와 _는 "아무 글자"라는 뜻이라, 글자 그대로 찾도록 바꾼다.
-func like(word string) string {
-	return "%" + strings.NewReplacer(`\`, `\\`, `%`, `\%`, `_`, `\_`).Replace(Clean(word)) + "%"
-}
+// 찾는 말이 들어 있는지 견주는 방법은 라이브러리마다 다르다. contains는 견주는 SQL이고, wanted는 ?2에 넣을 값이다(driver_*.go).
+// 어느 쪽이든 영어의 대소문자는 가리지 않고, 빈 말은 모든 기록에 들어 있다.
 
 func (h *History) findCommands(q Query, limit int) (found []Entry, err error) {
 	rows, err := h.db.Query(`SELECT id, coalesce(session_id, 0), text, directory, started_at, ended_at, exit_code FROM commands
-		WHERE (?1 = 0 OR session_id = ?1) AND (text LIKE ?2 ESCAPE '\' OR output LIKE ?2 ESCAPE '\')
-		ORDER BY id DESC LIMIT ?3`, q.Session, like(q.Word), limit)
+		WHERE (?1 = 0 OR session_id = ?1) AND (`+contains("text")+` OR `+contains("output")+`)
+		ORDER BY id DESC LIMIT ?3`, q.Session, wanted(q.Word), limit)
 	if err != nil {
 		return nil, err
 	}
@@ -345,8 +339,8 @@ func (h *History) findCommands(q Query, limit int) (found []Entry, err error) {
 
 func (h *History) findTurns(q Query, limit int) (found []Entry, err error) {
 	rows, err := h.db.Query(`SELECT id, coalesce(session_id, 0), conversation_id, prompt_id, directory, asked_at, answered_at, question FROM turns
-		WHERE (?1 = 0 OR session_id = ?1) AND (question LIKE ?2 ESCAPE '\' OR answer LIKE ?2 ESCAPE '\')
-		ORDER BY id DESC LIMIT ?3`, q.Session, like(q.Word), limit)
+		WHERE (?1 = 0 OR session_id = ?1) AND (`+contains("question")+` OR `+contains("answer")+`)
+		ORDER BY id DESC LIMIT ?3`, q.Session, wanted(q.Word), limit)
 	if err != nil {
 		return nil, err
 	}
@@ -375,9 +369,9 @@ type Summary struct {
 func (h *History) Sessions(word string) (found []Summary, err error) {
 	condition, values := `EXISTS (SELECT 1 FROM commands WHERE session_id = s.id) OR EXISTS (SELECT 1 FROM turns WHERE session_id = s.id)`, []any{findLimit}
 	if word != "" {
-		condition = `id IN (SELECT session_id FROM commands WHERE text LIKE ?2 ESCAPE '\' OR output LIKE ?2 ESCAPE '\'
-			UNION SELECT session_id FROM turns WHERE question LIKE ?2 ESCAPE '\' OR answer LIKE ?2 ESCAPE '\')`
-		values = append(values, like(word))
+		condition = `id IN (SELECT session_id FROM commands WHERE ` + contains("text") + ` OR ` + contains("output") + `
+			UNION SELECT session_id FROM turns WHERE ` + contains("question") + ` OR ` + contains("answer") + `)`
+		values = append(values, wanted(word))
 	}
 	rows, err := h.db.Query(`SELECT id, directory, started_at, ended_at,
 		(SELECT count(*) FROM commands WHERE session_id = s.id),

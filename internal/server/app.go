@@ -39,15 +39,14 @@ const (
 	// fullScreenGuide는 화면 전체를 쓰는 프로그램(Claude, vim)의 칸에서 나온다. 지나간 글은 그 프로그램만 갖고 있다.
 	fullScreenGuide = "지난 글은 Esc 누르고 fn+↑ · ↑↓ 줄 · Space 여러 줄 고르기 · Enter 복사"
 	// secretGuide는 시크릿 모드를 켜면 나온다. 다른 프로그램이 따로 남기는 기록까지 막아 준다고 오해하면 안 된다.
-	secretGuide = "시크릿: exGo에는 저장하지 않아요. Claude와 zsh가 따로 남기는 기록은 그대로예요."
+	secretGuide = "시크릿: exGo에는 저장하지 않아요. Claude와 셸이 따로 남기는 기록은 그대로예요."
 	// greeting은 Claude 대화를 처음 기록하게 됐을 때 한 번 나온다.
 	greeting = "명령과 Claude 대화를 이 컴퓨터에만 저장해요. 보려면 Ctrl+B 떼고 /"
+	// talkGreeting은 명령을 기록하지 않는 윈도우에서 대신 나온다.
+	talkGreeting = "Claude 대화를 이 컴퓨터에만 저장해요. 보려면 Ctrl+B 떼고 /"
 	// unavailableGreeting은 기록 파일을 열지 못한 채 켜졌을 때 나온다.
 	unavailableGreeting = "기록 파일을 열지 못해서, 기록하지 않고 켰어요. 이유는 Ctrl+B 떼고 /"
 )
-
-// errNotYet은 기록에 문제가 생긴 것이 아니라 아직 만들지 않았다는 뜻이다. 윈도우의 PowerShell에는 zsh의 훅(hooks.zsh)에 해당하는 것이 없다.
-var errNotYet = errors.New("윈도우에서는 아직 명령과 Claude 대화를 기록하지 않아요. 셸과 Claude는 평소처럼 쓸 수 있어요.")
 
 // app은 칸들을 갖고 있으면서 키 입력을 나눠 주고 화면을 합쳐 그린다.
 type app struct {
@@ -91,9 +90,6 @@ func newApp(dir string, cols, rows int) (*app, error) {
 	if err := a.startRecording(dir); err != nil { // 기록하지 못해도 셸은 쓸 수 있어야 한다.
 		a.unavailable = err
 		a.greeting = unavailableGreeting
-		if err == errNotYet {
-			a.greeting = err.Error()
-		}
 	}
 	a.setSize(cols, rows)
 	if saved, ok := readLayout(dir); ok {
@@ -111,18 +107,11 @@ func newApp(dir string, cols, rows int) (*app, error) {
 
 // startRecording은 dir의 기록 파일을 열고, 셸과 Claude가 하는 일을 알려 주게 준비한다.
 // 실패하면 history가 nil로 남고, 아무것도 기록하지 않는다. 문제가 있는 기록 파일은 고치거나 지우지 않는다.
-func (a *app) startRecording(dir string) error {
-	var err error
-	if runtime.GOOS == "windows" { // 기록하지 않아도 탭의 Claude 표시는 나와야 한다
-		if a.hooks.Claude, err = claude.Install(dir); err != nil {
-			a.hooks.Claude = ""
-			fmt.Fprintln(os.Stderr, "Claude의 상태를 알 준비를 하지 못했어요:", err)
-		}
-		a.hooks.Hook = claude.HookPath(dir)
-		return errNotYet
-	}
-	// 기록 파일을 열지 못해도 이것은 있어야, 명령이 실행 중인 칸을 닫기 전에 물어볼 수 있다. 그래서 먼저 한다.
-	if a.hooks.Zsh, err = pane.InstallHooks(dir); err != nil {
+func (a *app) startRecording(dir string) (err error) {
+	windows := runtime.GOOS == "windows"
+	if windows {
+		a.watchClaude(dir) // 기록 파일을 열지 못해도 탭의 Claude 표시는 나와야 한다
+	} else if a.hooks.Zsh, err = pane.InstallHooks(dir); err != nil { // 기록 파일을 열지 못해도 이것은 있어야, 명령이 실행 중인 칸을 닫기 전에 물어볼 수 있다. 그래서 먼저 한다.
 		return err
 	}
 	records, err := history.Open(dir)
@@ -135,13 +124,26 @@ func (a *app) startRecording(dir string) error {
 	}
 	a.history = records
 
-	if a.hooks.Claude, err = claude.Install(dir); err != nil { // 대화를 기록하지 못해도 명령은 기록한다.
-		a.hooks.Claude = ""
-		a.greeting = "Claude 대화를 기록할 준비를 하지 못했어요: " + err.Error()
-	} else if records.NewTurns {
+	if !windows {
+		a.watchClaude(dir)
+	}
+	if a.greeting == "" && records.NewTurns {
 		a.greeting = greeting
+		if windows {
+			a.greeting = talkGreeting
+		}
 	}
 	return nil
+}
+
+// watchClaude는 칸에서 켠 Claude가 하는 일을 알려 주게 준비한다. 하지 못해도 명령은 기록한다.
+func (a *app) watchClaude(dir string) {
+	var err error
+	if a.hooks.Claude, err = claude.Install(dir); err != nil {
+		a.hooks.Claude = ""
+		a.greeting = "Claude 대화를 기록할 준비를 하지 못했어요: " + err.Error()
+	}
+	a.hooks.Hook = claude.HookPath(dir)
 }
 
 // watch는 셸이 끝날 때까지 출력을 읽어 화면 표에 적고, 이 칸의 세션과 명령을 저장한다. directory는 셸이 시작한 폴더다.
@@ -153,8 +155,8 @@ func (a *app) watch(p *pane.Pane, directory string) {
 		n, err := p.Read(buf)
 		a.mu.Lock()
 		commands := p.Update(buf[:n])
-		if (p.Alert == alertWaiting || p.Alert == alertWorking) && p.Records() && !p.Running() {
-			setAlert(p, "", "") // Claude가 꺼졌다. 기록하지 않는 칸(윈도우)에서는 hooks.ps1이 Closed로 알려 준다
+		if (p.Alert == alertWaiting || p.Alert == alertWorking) && p.RecordsCommands() && !p.Running() {
+			setAlert(p, "", "") // Claude가 꺼졌다. PowerShell에서는 hooks.ps1이 Closed로 알려 준다
 		}
 		a.feed(p, buf[:n])
 		if later := write(p, p.Prepared()); later != nil {
@@ -312,10 +314,8 @@ func (a *app) toggleSecret() {
 	}
 	p.SetPrivate(!p.Private())
 	switch {
-	case a.unavailable == errNotYet:
-		a.notice = errNotYet.Error()
 	case !p.Records():
-		a.notice = "이 칸은 zsh가 아니라서 원래 기록하지 않아요."
+		a.notice = "이 칸의 셸은 원래 기록하지 않아요."
 	case p.Private():
 		a.notice = secretGuide
 	default:
@@ -802,7 +802,7 @@ func (a *app) doAgain(e history.Entry) (later func(), problem string) {
 	a.search, a.drawn = nil, nil
 	p.Scroll = nil // 올려 보던 칸이면 적은 명령이 보이지 않는다
 	if !p.Records() {
-		a.notice = "zsh가 아니라서 명령을 적어 두지 못했어요."
+		a.notice = "이 셸에는 명령을 적어 둘 수 없어요."
 		return nil, ""
 	}
 	a.notice = "명령을 적어 뒀어요. 실행하려면 Enter를 누르세요."

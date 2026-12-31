@@ -45,6 +45,7 @@ func InstallHooks(dir string) (string, error) {
 // recorder는 셸이 보내는 표시를 보고, 명령이 언제 시작해 무엇을 출력하고 어떻게 끝났는지 알아낸다.
 type recorder struct {
 	screen   *cvt.Emulator
+	waiting  bool               // 셸이 명령을 입력받으려고 기다린다. PowerShell만 알려 준다
 	watching bool               // 명령이 실행 중인지와 폴더만 알아낸다. 내용은 저장하지 않는다. PowerShell이 그렇다
 	folder   string             // 셸이 마지막으로 알려 준 폴더. PowerShell만 알려 준다
 	secret   string             // 이 칸의 셸만 아는 값. 출력된 글자가 표시를 흉내 내도 속지 않는다.
@@ -99,6 +100,7 @@ func (r *recorder) mark(data []byte) bool {
 		text, err1 := base64.StdEncoding.DecodeString(fields[3])
 		directory, err2 := base64.StdEncoding.DecodeString(fields[4])
 		if err1 == nil && err2 == nil {
+			r.waiting = false
 			r.running = &history.Command{Text: string(text), Directory: string(directory), StartedAt: time.Now()}
 			r.hidden, r.kept = r.private || r.watching, nil
 			if !r.hidden {
@@ -114,6 +116,7 @@ func (r *recorder) mark(data []byte) bool {
 		if folder, err := base64.StdEncoding.DecodeString(fields[3]); err == nil {
 			r.folder = string(folder)
 		}
+		r.waiting = true
 		if r.running != nil && !r.closing {
 			r.end()
 		}
@@ -135,7 +138,7 @@ func (r *recorder) end() {
 // keep은 실행 중인 명령의 출력을 지금까지 나온 것으로 정한다. 이미 정했으면 바꾸지 않는다.
 // 명령의 내용은 다른 고루틴이 저장하는 중일 수 있어서 여기서 고치지 않고, 끝날 때 end가 적는다.
 func (r *recorder) keep() {
-	if r.running != nil && r.kept == nil {
+	if r.running != nil && r.kept == nil && !r.hidden {
 		output := r.output()
 		r.kept = &output
 	}

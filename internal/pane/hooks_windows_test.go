@@ -70,8 +70,16 @@ func TestPowerShellHooks(t *testing.T) {
 	p.Write([]byte("[string]$env:EXGO_SECRET + 'none'; [Console]::Write([char]27 + ']7717;fake;start;YQ==;YQ==' + [char]7)\r"))
 	wait("비밀값은 지워지고, 흉내 낸 표시는 무시해야 한다", func() bool { return strings.Contains(p.Screen.String(), "\nnone") && idle(other)() })
 	mu.Lock()
-	if saved != 0 || p.Records() {
-		t.Errorf("기록하지 않아야 하는데 저장할 명령이 %d개, Records가 %v", saved, p.Records())
+	if saved != 0 || !p.Records() || p.RecordsCommands() {
+		t.Errorf("명령은 기록하지 않아야 하는데 저장할 명령이 %d개, Records %v, RecordsCommands %v", saved, p.Records(), p.RecordsCommands())
+	}
+	p.Prepare("echo a\recho b")
+	if keys := p.Prepared(); keys != nil {
+		t.Errorf("여러 줄은 바로 실행되므로 적지 않아야 하는데 %q", keys)
+	}
+	p.Prepare("echo a")
+	if keys := p.Prepared(); string(keys) != "echo a" {
+		t.Errorf("적을 글자가 %q", keys)
 	}
 	mu.Unlock()
 	p.Hangup()

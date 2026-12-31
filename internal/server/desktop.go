@@ -125,14 +125,14 @@ func (a *app) outputs(quiet bool) (outputs []message.Output) {
 
 func (a *app) state() *message.State {
 	s := &message.State{Active: slices.Index(a.tabs, a.active), Notice: desktopKeys.Replace(a.notice), Problem: a.problem}
-	if a.unavailable != nil && a.unavailable != errNotYet { // 고칠 수 없는 것을 계속 띄워 두지 않는다
+	if a.unavailable != nil {
 		s.Problem = a.unavailable.Error()
 	}
 	for _, t := range a.tabs {
 		alert, status := t.alert()
 		tab := message.Tab{Name: t.name(), Alert: alert, Status: status, Focus: t.focus, Stacked: t.stacked, Ratio: t.ratio, Zoomed: t.zoomed}
 		for _, p := range t.panes {
-			tab.Panes = append(tab.Panes, message.PaneState{Key: p.Key, Alert: p.Alert, Status: p.Status, Private: p.Private(), Records: p.Records()})
+			tab.Panes = append(tab.Panes, message.PaneState{Key: p.Key, Alert: p.Alert, Status: p.Status, Private: p.Private(), Records: p.Records(), Commands: p.RecordsCommands()})
 		}
 		s.Tabs = append(s.Tabs, tab)
 	}
@@ -176,6 +176,18 @@ func (d *desk) do(m message.Action) *message.Update {
 		return nil
 	case "find", "read", "delete", "deleteSession", "again":
 		return d.look(m)
+	}
+
+	if m.Do == "input" && (m.Text == "\x1b[I" || m.Text == "\x1b[O") {
+		// 창이나 칸이 선택됐다가 풀렸다는 신호다. 키를 누른 것이 아니므로 알림이나 닫을지 물어본 것을 지우지 않는다.
+		// 윈도우의 가짜 터미널은 늘 이 신호를 받겠다고 한다.
+		a.mu.Lock()
+		_, p := a.find(m.Pane)
+		a.mu.Unlock()
+		if p != nil {
+			p.Write([]byte(m.Text))
+		}
+		return nil
 	}
 
 	asked := d.asked

@@ -179,6 +179,8 @@ CGO_ENABLED=0 GOOS=windows go vet ./...
 - 터미널 판의 단축키가 적힌 말(`notice` 등)은 `desktopKeys`가 앱의 단축키로 바꾼다. 안내 문구에 새 단축키를 쓰면 여기에도 더한다.
 - 메뉴(`main.go`의 `menu`)의 단축키를 바꾸면 `index.html`의 `#guide`도 고친다. 빠뜨리면 `guide.test.mjs`가 실패한다.
 - 가려진 탭과 칸은 `visibility`로 숨기면서 창 밖으로 밀어낸다(`style.css`). xterm.js는 창 안에 있으면 보이지 않아도 계속 그린다. `display: none`으로 숨기면 크기를 잴 수 없다.
+- 앱의 기록 찾기는 Enter를 눌러야 찾는다(터미널 판은 칠 때마다 찾는다). 찾는 말을 고치지 않았을 때의 Enter는 이어 하기다. 한글을 조합하던 중이거나 길게 누른 Enter가 두 가지를 다 하지 않게 `history.js`의 `entered`로 막는다.
+- xterm.js는 창이나 칸이 선택됐다는 신호(`\x1b[I`, `\x1b[O`)도 `input`으로 보낸다. 키가 아니므로 `desk.do`가 알림과 `asked`를 지우지 않는다.
 - 터미널 위에 뜨는 창은 모두 `section[role]`이고 `dialog()`가 맨 앞의 것을 찾는다. 새로 만들면 `commands.close`(⌘W)에도 더한다. Esc로 닫을 때는 `preventDefault`를 해야 한다. 안 하면 Esc가 셸로도 들어가 다음 글자를 삼킨다.
 - 글자 크기는 하나다. `look.js`의 `dress`가 `--scale`을 정하고 `style.css`가 터미널이 아닌 곳을 그만큼 키운다. 새로 뜨는 창은 `.card`나 `.sheet`를 쓰면 따라간다. `zoom` 안에서는 `vw`, `vh`를 쓰지 않는다. WebKit과 크롬이 다르게 계산한다. `--scale`은 창의 너비를 640으로 나눈 값을 넘지 않아서, 좁은 창은 그냥 `@media (max-width: 640px)`로 맞추면 된다.
 - Finder에서 켜면 `TERM`, `LANG`이 없고 `PATH`도 짧다. `likeTerminal`이 `LANG`을 정하고 `message.LoginKey`를 켜서, 셸이 로그인 셸로 뜬다. 터미널 판에서는 로그인 셸로 띄우지 않는다.
@@ -189,7 +191,8 @@ CGO_ENABLED=0 GOOS=windows go vet ./...
 - 셸과 Claude Code가 도는 것까지 윈도우 11에서 확인했다. 확인할 것과 안 되는 것은 `windows.md`에 있다. 확인하거나 만들면 거기서 지운다.
 - 운영체제마다 다른 코드는 `terminal`, `detached`, `lock` 세 곳뿐이고 `_darwin.go`와 `_windows.go`에 있다. 다른 파일에서 `syscall`의 맥 전용 함수를 부르지 않는다.
 - 터미널 판(`main.go`, `client.go`)은 `!windows`다. `Connect`는 앱도 쓰므로 `connect.go`에 따로 둔다.
-- 기록하지 않는다. `startRecording`이 Claude의 훅만 준비하고 `errNotYet`을 돌려준다. PowerShell에는 `hooks.zsh`에 해당하는 것이 없다. 덕분에 SQLite를 열지 않아 `CGO_ENABLED=0`으로 빌드된다.
+- Claude 대화만 기록하고 명령은 기록하지 않는다. `Pane.Records`는 참이고 `RecordsCommands`는 거짓이다. 명령까지 기록하려면 `hooks.ps1`이 출력의 시작 위치와 종료 코드도 알려 줘야 한다.
+- SQLite는 `modernc.org/sqlite`(Go로 옮긴 것)로 연다. C 컴파일러가 없어도 되고 `CGO_ENABLED=0`으로 빌드된다. 맥은 `go-sqlite3`다. 다른 것은 `history/driver_*.go`에만 둔다. 이 라이브러리는 모르는 설정 이름을 조용히 무시하므로, 여는 설정을 더하면 정말 켜졌는지 테스트로 확인한다. `LIKE`가 느려서 `exgo_contains`로 견주고, 답이 `LIKE`와 같은지는 `TestContainsLikeSQLite`가 확인한다.
 - 탭의 Claude 표시는 `hooks.ps1`이 만드는 `claude` 함수가 맡는다. 스크립트 실행이 막힌 컴퓨터에서도 되게 파일이 아니라 `-Command`로 넘긴다. PSReadLine이 없으면 명령이 끝난 것을 알 수 없어서, Claude가 꺼지면 이 함수가 훅을 `SessionEnd`로 불러 알린다. PowerShell 5.1은 훅에 보내는 글 앞에 BOM을 붙인다.
 - PowerShell은 실행 중인 명령과 폴더만 알려 준다. `hooks.ps1`이 `PSConsoleHostReadLine`을 감싸서 입력을 기다릴 때(`ready`)와 Enter를 눌렀을 때(`start`) 표시를 보낸다. 이때 `recorder.watching`이 참이고 아무것도 저장하지 않는다. `Running`은 참일 수 있지만 `Records`는 거짓이다.
 - Ctrl+C를 무시하는 상태는 부모 프로그램에서 물려받는다. `launch`가 셸을 띄우기 직전에 푼다. 시험 도구로 앱을 띄우면 이 상태일 때가 많다.

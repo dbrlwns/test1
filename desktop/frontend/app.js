@@ -114,7 +114,8 @@ function badges(tab, pane, i) {
   const other = tab.panes[1 - i];
   return [
     pane.private && "시크릿",
-    !pane.records && (windows ? "아직 기록 안 함" : "zsh가 아니라 기록 안 함"),
+    !pane.records && "이 셸은 기록 안 함",
+    pane.records && !pane.commands && !pane.private && "Claude 대화만 기록",
     tab.zoomed && `크게 보는 중 ${label("⇧⌘⏎")}${other?.alert ? ` · 옆 칸 ${other.status}` : ""}`,
     !tab.zoomed && tab.panes.length > 1 && pane.status,
   ].filter(Boolean);

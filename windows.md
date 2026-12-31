@@ -72,7 +72,7 @@ go build -tags production -o desktop\build\exGo-debug.exe .\desktop
 
 ## 아직 안 되는 것
 
-- **명령과 Claude 대화 기록.** 명령이 언제 시작하고 끝나는지는 PowerShell도 알려 줘요(`hooks.ps1`). 출력이 어디서 시작하는지와 종료 코드는 아직 알려 주지 않고, 기록을 켜려면 SQLite 때문에 C 컴파일러도 필요해져요. 그래서 기록 찾기, 시크릿 모드, 대화 이어 가기도 안 돼요. 탭의 Claude 표시는 돼요(`hooks.ps1`).
+- **명령 기록.** Claude 대화는 기록해요. 명령은 언제 시작하고 끝나는지만 알고, 출력이 어디서 시작하는지와 종료 코드는 PowerShell이 아직 알려 주지 않아서 저장하지 않아요. 기록 찾기의 "명령"은 비어 있어요.
 - **명령 프롬프트(cmd)의 Claude 표시.** 앱은 PowerShell을 띄워요. 그 안에서 `cmd`를 켜고 `claude`를 실행하면 표시가 나오지 않아요. PowerShell 설정 파일에 `claude`라는 함수나 별명을 직접 만들어 뒀을 때도 그 함수를 그대로 써서 나오지 않아요.
 - **터미널 판.** 윈도우에는 앱만 있어요.
 - **최대화 단추에 마우스를 올리면 나오는 창 배치 메뉴(윈도우 11).** 단추를 직접 그려서 나오지 않아요. Win+Z를 누르거나 창을 화면 맨 위로 끌면 돼요.
@@ -86,6 +86,7 @@ go build -tags production -o desktop\build\exGo-debug.exe .\desktop
 | 서버를 창에서 떼어 내기 | `client/detach_darwin.go` | `client/detach_windows.go` |
 | 서버를 하나만 돌리기 | `server/lock_darwin.go` | `server/lock_windows.go` |
 | 단축키 | `desktop/main.go`의 `menu` | `desktop/frontend/keys.js` |
+| 기록 파일을 여는 라이브러리 | `history/driver_darwin.go` (`go-sqlite3`, C 코드) | `history/driver_windows.go` (`modernc.org/sqlite`, C 컴파일러가 필요 없어요) |
 | 창 단추 | 맥이 그려요 | `desktop/frontend/frame.js` |
 | 한글 입력 | `desktop/frontend/hangul.js` | xterm.js가 그대로 처리해요 |
 | 앱 만들기 | `desktop/build.sh` | `desktop/build.ps1` |

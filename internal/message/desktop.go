@@ -45,11 +45,12 @@ type Tab struct {
 }
 
 type PaneState struct {
-	Key     string `json:"key"`
-	Alert   string `json:"alert"`
-	Status  string `json:"status"`
-	Private bool   `json:"private"`
-	Records bool   `json:"records"`
+	Key      string `json:"key"`
+	Alert    string `json:"alert"`
+	Status   string `json:"status"`
+	Private  bool   `json:"private"`
+	Records  bool   `json:"records"`  // 이 칸에서 한 일을 기록한다
+	Commands bool   `json:"commands"` // 명령도 기록한다. 아니면 Claude 대화만 기록한다
 }
 
 // Output은 칸 하나의 셸이 출력한 것이다.

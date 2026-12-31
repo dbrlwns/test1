@@ -137,8 +137,11 @@ func (p *Pane) Stop() (unsaved []*history.Command) {
 	return p.Update(nil)
 }
 
-// Records는 이 칸의 명령이 기록되는지 알려 준다. zsh만 기록한다.
-func (p *Pane) Records() bool { return p.recorder != nil && !p.recorder.watching }
+// Records는 이 칸에서 한 일이 기록되는지 알려 준다. zsh는 명령과 Claude 대화를, PowerShell은 Claude 대화만 기록한다.
+func (p *Pane) Records() bool { return p.recorder != nil }
+
+// RecordsCommands는 이 칸의 명령도 기록되는지 알려 준다. zsh만 기록한다.
+func (p *Pane) RecordsCommands() bool { return p.recorder != nil && !p.recorder.watching }
 
 // Running은 이 칸에서 명령이 실행 중인지 알려 준다. zsh와 PowerShell에서 실행한 명령만 알 수 있고, zsh에서 빈칸으로 시작한 명령은 알 수 없다.
 func (p *Pane) Running() bool { return p.recorder != nil && p.recorder.running != nil }
@@ -151,8 +154,11 @@ func (p *Pane) Command() string {
 	return p.recorder.running.Text
 }
 
-// AtPrompt는 zsh가 명령을 입력받으려고 기다리는지 알려 준다. 기록하지 않는 셸이면 알 수 없어서 늘 false다.
+// AtPrompt는 셸이 명령을 입력받으려고 기다리는지 알려 준다. zsh와 PowerShell이 아니면 알 수 없어서 늘 false다.
 func (p *Pane) AtPrompt() bool {
+	if p.recorder != nil && p.recorder.watching {
+		return p.recorder.waiting && !p.Screen.IsAltScreen()
+	}
 	// zsh는 입력을 기다리는 동안에만 bracketed paste를 켠다. 빈칸으로 시작해 기록하지 않는 vim도 켤 수 있어서 화면도 본다.
 	return p.Records() && !p.Running() && p.Modes[ansi.ModeBracketedPaste] && !p.Screen.IsAltScreen()
 }
@@ -166,9 +172,16 @@ func (p *Pane) Prepared() (keys []byte) {
 	if p.prepared == "" || !p.AtPrompt() {
 		return nil
 	}
-	keys = []byte(ansi.BracketedPasteStart + p.prepared + ansi.BracketedPasteEnd)
+	command := p.prepared
 	p.prepared = ""
-	return keys
+	if !p.recorder.watching {
+		return []byte(ansi.BracketedPasteStart + command + ansi.BracketedPasteEnd)
+	}
+	// PowerShell은 붙여넣기 신호를 모른다. 줄바꿈이 있으면 그 줄이 바로 실행되므로 적지 않는다.
+	if strings.ContainsAny(command, "\r\n") {
+		return nil
+	}
+	return []byte(command)
 }
 
 // Talk는 이 칸의 Claude가 어떤 대화를 나누는지 적어 둔다. 시크릿 모드에서는 적지 않는다.
@@ -265,7 +278,7 @@ func (p *Pane) Place(x, y, width, height int) {
 // 줄 수만큼 올라가서 다시 그리는데, 그 전에 화면 표가 긴 프롬프트를 여러 줄로 나누면 조각이 남는다.
 func (p *Pane) erasePrompt() {
 	screen := p.Screen
-	if !p.AtPrompt() {
+	if !p.RecordsCommands() || !p.AtPrompt() { // PowerShell의 화면은 윈도우의 가짜 터미널이 다시 그린다
 		return
 	}
 	cursor := screen.CursorPosition().Y
