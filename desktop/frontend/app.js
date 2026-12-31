@@ -183,6 +183,7 @@ settings.setup(() => focused()?.terminal.focus());
 onChange(() => {
   settings.show(); // 이 창을 띄운 채 ⌘+를 눌렀거나, 고를 수 없는 크기를 적었을 때
   for (const pane of panes.values()) pane.restyle();
+  fitTabs(); // 탭의 글자 크기가 바뀌었을 수 있다
 });
 
 // ---- 단축키 안내 ----

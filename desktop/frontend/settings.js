@@ -4,7 +4,7 @@ import { change, choice } from "./look.js";
 
 const $ = (id) => document.getElementById(id);
 // 요소의 id가 look.js의 choice에 있는 이름과 같다. 새로 더할 때는 index.html에 넣고 여기에 이름을 적는다.
-const names = ["font", "fontSize", "lineHeight", "theme", "padding", "cursor", "blink"];
+const names = ["font", "fontSize", "tabSize", "lineHeight", "theme", "padding", "cursor", "blink"];
 let closed = () => {};
 let pane = "", title = "", color = ""; // 창에 보이는 탭의 칸, 이름, 색
 

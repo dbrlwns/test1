@@ -1,6 +1,8 @@
 // 글꼴, 커서, 색처럼 보이는 것. 이 컴퓨터에만 저장한다. 고르는 창은 settings.js에 있다.
 const saved = JSON.parse(localStorage.getItem("look") ?? "{}");
-export const choice = { font: "", fontSize: 13, lineHeight: 1.15, cursor: "block", blink: true, theme: "system", padding: "normal", ...saved };
+// 탭의 글자 크기를 따로 정하기 전에는 터미널의 글자를 따라 커졌다. 그때 쓰던 사람에게는 보던 크기로 시작한다.
+const limitTab = (size) => Math.min(Math.max(Math.round(size) || 13, 10), 18); // 더 크면 탭 줄의 높이를 넘는다
+export const choice = { font: "", fontSize: 13, tabSize: limitTab(Math.max(saved.fontSize ?? 13, 13)), lineHeight: 1.15, cursor: "block", blink: true, theme: "system", padding: "normal", ...saved };
 
 const dark = {
   background: "#18191c", foreground: "#e6e4df", cursor: "#e6e4df", cursorAccent: "#18191c", selectionBackground: "#3d5573",
@@ -31,6 +33,7 @@ export function look() {
 export function change(values) {
   Object.assign(choice, values);
   choice.fontSize = Math.min(Math.max(Math.round(choice.fontSize) || 13, 8), 32);
+  choice.tabSize = limitTab(choice.tabSize);
   choice.lineHeight = Math.min(Math.max(Number(choice.lineHeight) || 1.15, 1), 2);
   localStorage.setItem("look", JSON.stringify(choice));
   apply();
@@ -49,11 +52,12 @@ function apply() {
   applied();
 }
 
-// dress는 터미널이 아닌 곳(탭 줄, 기록, 안내)의 색과 크기를 맞춘다. 크기는 style.css가 --scale로 정한다.
+// dress는 터미널이 아닌 곳(기록, 안내, 설정)의 색과 크기를 맞춘다. 탭 줄의 글자 크기는 따로 고른다. 크기는 style.css가 --scale로 정한다.
 // 터미널의 글자를 줄여도 원래보다 작아지지 않고, 아주 키워도 기록의 목록과 내용이 창에 나란히 들어가는 만큼만 커진다.
 function dress() {
   const root = document.documentElement;
   root.dataset.theme = themeName();
   root.dataset.padding = choice.padding;
+  root.style.setProperty("--tab-size", `${choice.tabSize}px`);
   root.style.setProperty("--scale", Math.max(Math.min(choice.fontSize / 13, innerWidth / 640, innerHeight / 420), 1));
 }

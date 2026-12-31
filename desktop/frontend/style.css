@@ -26,8 +26,8 @@ kbd { font: inherit; color: var(--muted); }
 /* 글자 크기를 바꾸면 터미널이 아닌 곳도 --scale(look.js)만큼 커진다. 창의 크기에 맞출 때는 %를 쓴다. zoom 안에서 vw와 vh는 브라우저마다 다르게 계산한다. */
 #notice, .badges, .card, .sheet { zoom: var(--scale); }
 
-/* 맨 위의 탭 줄. 왼쪽에는 맥의 창 단추 세 개가 놓인다. 단추의 자리가 정해져 있어서 높이는 그대로 두고 글자만 키운다. */
-#bar { display: flex; align-items: center; gap: 4px; height: 36px; padding: 0 10px 0 82px; background: var(--bar); --wails-draggable: drag; flex: none; font-size: calc(13px * min(var(--scale), 1.4)); }
+/* 맨 위의 탭 줄. 왼쪽에는 맥의 창 단추 세 개가 놓인다. 단추의 자리가 정해져 있어서 높이는 그대로 두고, 설정에서 고른 크기로 글자만 바꾼다. */
+#bar { display: flex; align-items: center; gap: 4px; height: 36px; padding: 0 10px 0 82px; background: var(--bar); --wails-draggable: drag; flex: none; font-size: var(--tab-size); }
 [data-system="windows"] #bar { padding: 0 0 0 10px; } /* 윈도우의 창 단추는 이 줄의 오른쪽 끝에 있다(frame.js) */
 [data-system="windows"] #space { min-width: 48px; } /* 탭이 많아도 창을 잡아 옮길 자리는 남긴다 */
 #frame { display: flex; align-self: stretch; flex: none; margin-left: 6px; position: relative; z-index: 40; } /* 기록이나 안내가 떠 있어도 누를 수 있게 그 위에 둔다 */
