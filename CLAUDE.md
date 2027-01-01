@@ -181,7 +181,7 @@ CGO_ENABLED=0 GOOS=windows go vet ./...
 - 터미널 판의 단축키가 적힌 말(`notice` 등)은 `desktopKeys`가 앱의 단축키로 바꾼다. 안내 문구에 새 단축키를 쓰면 여기에도 더한다.
 - 메뉴(`main.go`의 `menu`)의 단축키를 바꾸면 `index.html`의 `#guide`도 고친다. 빠뜨리면 `guide.test.mjs`가 실패한다.
 - 가려진 탭과 칸은 `visibility`로 숨기면서 창 밖으로 밀어낸다(`style.css`). xterm.js는 창 안에 있으면 보이지 않아도 계속 그린다. `display: none`으로 숨기면 크기를 잴 수 없다.
-- 보이는 칸은 WebGL로 그린다(`terminal.js`의 `show`). 웹 화면이 한 번에 16개쯤만 허락하므로 가려지면 끈다. 그릴 때와 끌 때 글자의 너비가 달라서, 가려진 칸의 크기는 보일 때 맞춘다. `addon-webgl.mjs`는 xterm.js와 판을 함께 올린다(6.0.0에는 0.19.0). 글자 모양을 바꾸면 기본 글꼴뿐 아니라 D2Coding으로도 확인한다. 레티나 화면에서는 xterm.js가 그림판을 반 픽셀 늘려 놓아서, `style.css`의 `image-rendering: pixelated`가 없으면 흐려진다. 창이 배율이 다른 모니터로 가면 `app.js`의 `followScreen`이 너비를 다시 맞춘다. 맥과 윈도우에서 모두 쓴다.
+- 보이는 칸은 WebGL로 그린다(`terminal.js`의 `show`). 웹 화면이 한 번에 16개쯤만 허락하므로 가려지면 끈다. 그릴 때와 끌 때 글자의 너비가 달라서, 가려진 칸의 크기는 보일 때 맞춘다. `addon-webgl.mjs`는 xterm.js와 판을 함께 올린다(6.0.0에는 0.19.0). 글자 모양을 바꾸면 기본 글꼴뿐 아니라 D2Coding으로도 확인한다. 레티나 화면에서는 xterm.js가 그림판을 반 픽셀 늘려 놓아서, `style.css`의 `image-rendering: pixelated`가 없으면 흐려진다. 맥의 WebKit은 페이지에 붙지 않은 canvas에서 사용자가 설치한 글꼴을 찾지 못해서, `terminal.js`가 글꼴을 정하는 동안만 canvas를 붙이고 `OffscreenCanvas`를 감춘다. 글꼴을 시험할 때는 맥에 들어 있는 것 말고 직접 설치한 것으로도 본다. 창이 배율이 다른 모니터로 가면 `app.js`의 `followScreen`이 너비를 다시 맞춘다. 맥과 윈도우에서 모두 쓴다.
 - Claude Code(2.1.358)는 누른 채 한 칸만 밀려도 끌기로 봐서 선택지가 눌리지 않는다. `terminal.js`의 `steadyClicks`가 12픽셀까지는 제자리에서 눌렀다 뗀 것으로 바꾼다. 맥에서 ⌥를 누르고 끄는 것은 xterm.js로 글자를 고르는 것이라 뺀다. Claude Code가 고쳐지면 지운다.
 - 앱의 기록 찾기는 Enter를 눌러야 찾는다(터미널 판은 칠 때마다 찾는다). 찾는 말을 고치지 않았을 때의 Enter는 이어 하기다. 한글을 조합하던 중이거나 길게 누른 Enter가 두 가지를 다 하지 않게 `history.js`의 `entered`로 막는다.
 - xterm.js는 창이나 칸이 선택됐다는 신호(`\x1b[I`, `\x1b[O`)도 `input`으로 보낸다. 키가 아니므로 `desk.do`가 알림과 `asked`를 지우지 않는다.

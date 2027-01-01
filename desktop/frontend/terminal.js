@@ -29,6 +29,23 @@ if (graphics) {
   };
 }
 
+// 맥의 웹 화면(WebKit)은 페이지에 붙어 있지 않은 그림판에서 사용자가 설치한 글꼴을 찾지 못하고 기본 글꼴로 그린다.
+// xterm.js와 ruler의 그림판이 그래서, 글꼴을 정하는 동안만 페이지에 붙인다.
+// OffscreenCanvas는 붙일 수 없어서 감춘다. 그러면 xterm.js는 페이지에 글자를 놓고 너비를 잰다.
+if (!windows) {
+  window.OffscreenCanvas = undefined;
+  const font = Object.getOwnPropertyDescriptor(CanvasRenderingContext2D.prototype, "font");
+  Object.defineProperty(CanvasRenderingContext2D.prototype, "font", {
+    ...font,
+    set(value) {
+      const loose = !this.canvas.parentNode;
+      if (loose) document.body.append(this.canvas);
+      font.set.call(this, value);
+      if (loose) this.canvas.remove();
+    },
+  });
+}
+
 const ruler = document.createElement("canvas").getContext("2d"); // 글자의 너비를 재는 데만 쓴다
 
 export class Pane {
