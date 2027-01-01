@@ -42,6 +42,7 @@ node --test desktop/*.test.mjs
 CGO_ENABLED=0 GOOS=windows go vet ./...
 ```
 
+- GitHub에 올리면 `.github/workflows/check.yml`이 맥과 윈도우에서 빌드하고 테스트한다. 윈도우에서는 `internal/server`의 테스트 가운데 `TestPowerShell`로 시작하는 것만 돌리므로, 윈도우 전용 테스트를 거기에 더하면 이름을 그렇게 짓는다.
 - 맥에서는 `go-sqlite3` 때문에 cgo와 C 컴파일러가 필요하고, 첫 빌드가 느리다.
 
 ### 직접 실행해 확인할 때

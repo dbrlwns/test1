@@ -26,7 +26,9 @@ go test -v -run "TestTerminal|TestHangup" ./internal/pane
 
 여기서 실패하면 앱도 되지 않아요. `internal/pane/terminal_windows.go`를 먼저 고치세요.
 
-`go test ./...`는 아직 쓸 수 없어요. `internal/server`와 `internal/claude`의 테스트는 `/bin/sh`와 zsh를 쓰고, `internal/history`의 테스트는 C 컴파일러가 필요해요.
+`go test ./...`는 아직 쓸 수 없어요. `internal/server`와 `internal/claude`의 테스트는 대부분 `/bin/sh`와 zsh를 써요.
+
+GitHub에 올리면 윈도우에서 돌 수 있는 테스트와 빌드를 자동으로 돌려요(`.github/workflows/check.yml`). 결과는 저장소의 Actions 탭에서 봐요. 화면과 마우스, 한글 입력은 확인하지 않으니 아래 목록은 직접 봐야 해요.
 
 ## 2. 앱 만들고 켜기
 

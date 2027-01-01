@@ -1,0 +1,43 @@
+# GitHub에 올릴 때마다 맥과 윈도우에서 빌드하고 테스트한다. 결과는 저장소의 Actions 탭에 나온다.
+name: check
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch: # Actions 탭에서 직접 돌릴 수도 있다
+
+permissions:
+  contents: read
+
+jobs:
+  mac:
+    runs-on: macos-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-go@v7
+        with:
+          go-version-file: go.mod
+      - name: gofmt
+        run: test -z "$(gofmt -l . | tee /dev/stderr)"
+      - run: go vet ./...
+      - run: go test -race ./...
+      - run: node --test desktop/*.test.mjs
+      - run: ./desktop/build.sh
+
+  # internal/server와 internal/claude의 나머지 테스트는 /bin/sh와 zsh를 쓰므로 맥에서만 돌린다.
+  windows:
+    runs-on: windows-latest
+    timeout-minutes: 20
+    env:
+      CGO_ENABLED: "0"
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-go@v7
+        with:
+          go-version-file: go.mod
+      - run: go vet ./...
+      - run: go test -v -run "TestTerminal|TestHangup|TestPowerShell" ./internal/pane ./internal/server
+      - run: go test ./internal/pane ./internal/history ./internal/message ./desktop
+      - run: powershell -ExecutionPolicy Bypass -File desktop\build.ps1
