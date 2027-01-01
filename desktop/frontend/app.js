@@ -187,6 +187,15 @@ onChange(() => {
   fitTabs(); // 탭의 글자 크기가 바뀌었을 수 있다
 });
 
+// followScreen은 창을 배율이 다른 모니터로 옮겼을 때 글자의 너비를 다시 맞춘다. 그러지 않으면 오른쪽 끝이 잘린다.
+function followScreen() {
+  matchMedia(`(resolution: ${devicePixelRatio}dppx)`).addEventListener("change", () => {
+    followScreen();
+    setTimeout(() => { for (const pane of panes.values()) pane.restyle(); }); // xterm.js도 같은 신호를 받는다. 그 뒤에 잰다
+  }, { once: true });
+}
+followScreen();
+
 // ---- 단축키 안내 ----
 
 function openGuide() {

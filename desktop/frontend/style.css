@@ -76,6 +76,8 @@ kbd { font: inherit; color: var(--muted); }
 .panes.zoomed .pane.focused { position: absolute; inset: 0; }
 .panes:not(.zoomed) .pane:not(.focused):not(:only-child) .xterm { opacity: .55; }
 .screen { width: 100%; height: 100%; overflow: hidden; }
+/* 레티나 화면에서는 xterm.js가 그림판을 반 픽셀 늘려 놓아서 글자가 흐려질 수 있다. 늘릴 때 섞지 않게 한다. */
+:root:not([data-system="windows"]) .xterm-screen canvas { image-rendering: pixelated; }
 .divider { flex: 0 0 1px; background: var(--line); position: relative; }
 .divider::after { content: ""; position: absolute; inset: 0 -4px; cursor: col-resize; z-index: 5; }
 .stacked > .divider::after { inset: -4px 0; cursor: row-resize; }

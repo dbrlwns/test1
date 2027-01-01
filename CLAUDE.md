@@ -179,6 +179,8 @@ CGO_ENABLED=0 GOOS=windows go vet ./...
 - 터미널 판의 단축키가 적힌 말(`notice` 등)은 `desktopKeys`가 앱의 단축키로 바꾼다. 안내 문구에 새 단축키를 쓰면 여기에도 더한다.
 - 메뉴(`main.go`의 `menu`)의 단축키를 바꾸면 `index.html`의 `#guide`도 고친다. 빠뜨리면 `guide.test.mjs`가 실패한다.
 - 가려진 탭과 칸은 `visibility`로 숨기면서 창 밖으로 밀어낸다(`style.css`). xterm.js는 창 안에 있으면 보이지 않아도 계속 그린다. `display: none`으로 숨기면 크기를 잴 수 없다.
+- 보이는 칸은 WebGL로 그린다(`terminal.js`의 `show`). 웹 화면이 한 번에 16개쯤만 허락하므로 가려지면 끈다. 그릴 때와 끌 때 글자의 너비가 달라서, 가려진 칸의 크기는 보일 때 맞춘다. `addon-webgl.mjs`는 xterm.js와 판을 함께 올린다(6.0.0에는 0.19.0). 글자 모양을 바꾸면 기본 글꼴뿐 아니라 D2Coding으로도 확인한다. 레티나 화면에서는 xterm.js가 그림판을 반 픽셀 늘려 놓아서, `style.css`의 `image-rendering: pixelated`가 없으면 흐려진다. 창이 배율이 다른 모니터로 가면 `app.js`의 `followScreen`이 너비를 다시 맞춘다. 맥과 윈도우에서 모두 쓴다.
+- Claude Code(2.1.358)는 누른 채 한 칸만 밀려도 끌기로 봐서 선택지가 눌리지 않는다. `terminal.js`의 `steadyClicks`가 12픽셀까지는 제자리에서 눌렀다 뗀 것으로 바꾼다. 맥에서 ⌥를 누르고 끄는 것은 xterm.js로 글자를 고르는 것이라 뺀다. Claude Code가 고쳐지면 지운다.
 - 앱의 기록 찾기는 Enter를 눌러야 찾는다(터미널 판은 칠 때마다 찾는다). 찾는 말을 고치지 않았을 때의 Enter는 이어 하기다. 한글을 조합하던 중이거나 길게 누른 Enter가 두 가지를 다 하지 않게 `history.js`의 `entered`로 막는다.
 - xterm.js는 창이나 칸이 선택됐다는 신호(`\x1b[I`, `\x1b[O`)도 `input`으로 보낸다. 키가 아니므로 `desk.do`가 알림과 `asked`를 지우지 않는다.
 - 터미널 위에 뜨는 창은 모두 `section[role]`이고 `dialog()`가 맨 앞의 것을 찾는다. 새로 만들면 `commands.close`(⌘W)에도 더한다. Esc로 닫을 때는 `preventDefault`를 해야 한다. 안 하면 Esc가 셸로도 들어가 다음 글자를 삼킨다.
@@ -202,8 +204,7 @@ CGO_ENABLED=0 GOOS=windows go vet ./...
 - Wails 3.2.0의 윈도우판은 `/ [ ] = - ,`와 Enter가 든 메뉴 단축키를 알아듣지 못한다(누른 키를 `oem_2`, `return`으로 부른다). 그래서 메뉴를 만들지 않고 `keys.js`가 단축키를 받는다. 화면의 글은 맥의 단축키로 쓰고 `label`로 바꾼다.
 - 제목 줄이 없다(`Frameless`). 창 단추와 두 번 눌러 최대화하기는 `frame.js`가, 끌어서 옮기기와 가장자리로 크기 바꾸기는 Wails가 한다. 탭 줄에 새로 넣는 단추는 `--wails-draggable: no-drag`여야 누를 수 있다(`#bar button`이면 된다). Wails의 `WebView2CompositionHosting`을 켜면 윈도우가 창 단추를 직접 다루지만, 웹 화면을 얹는 방법이 바뀌어 한글 입력을 다시 확인해야 해서 쓰지 않았다.
 - `taskbar_windows.go`는 최대화한 창을 한 픽셀 줄인다. 화면을 빈틈없이 덮으면 자동으로 숨는 작업 표시줄이 올라오지 않을 수 있다.
-- 윈도우의 Claude Code(2.1.358)는 복사할 때마다 PowerShell을 켠다. 그래서 Claude가 켜진 칸(`PaneState.Claude`)의 두 번, 세 번 누르기는 `terminal.js`의 `copyForClaude`가 가로채 xterm.js로 고른다. 대답을 기다리는 동안(`choosing`)에는 선택지를 누르는 것일 수 있어 가로채지 않는다. 한 칸만 밀려도 끌기로 보는 것은 `steadyClicks`가 막는다. Claude Code가 고쳐지면 지운다. 복사를 시험할 때는 사용자의 클립보드를 바꾸지 않게 한다.
-- 보이는 칸은 WebGL로 그린다(`terminal.js`의 `show`). 크로미움이 한 번에 16개쯤만 허락하므로 가려지면 끈다. 그릴 때와 끌 때 글자의 너비가 달라서, 가려진 칸의 크기는 보일 때 맞춘다. `addon-webgl.mjs`는 xterm.js와 판을 함께 올린다(6.0.0에는 0.19.0). 글자 모양을 바꾸면 기본 글꼴뿐 아니라 D2Coding으로도 확인한다.
+- 윈도우의 Claude Code(2.1.358)는 복사할 때마다 PowerShell을 켠다. 그래서 Claude가 켜진 칸(`PaneState.Claude`)의 두 번, 세 번 누르기는 `terminal.js`의 `copyForClaude`가 가로채 xterm.js로 고른다. 대답을 기다리는 동안(`choosing`)에는 선택지를 누르는 것일 수 있어 가로채지 않는다. Claude Code가 고쳐지면 지운다. 복사를 시험할 때는 사용자의 클립보드를 바꾸지 않게 한다.
 - 윈도우의 웹 화면은 크로미움이라 `hangul.js`를 쓰지 않는다.
 - 서버를 띄울 때 `CREATE_NEW_PROCESS_GROUP`을 쓰지 않는다. Ctrl+C를 무시하는 설정이 셸이 켠 프로그램까지 내려간다.
 - Ctrl+V는 `terminal.js`의 `shortcut`이 웹 화면의 붙여넣기에 맡긴다. xterm.js가 받으면 `^V`를 보내고 붙여넣기를 막는다.

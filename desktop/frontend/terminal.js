@@ -12,9 +12,8 @@ import { look } from "./look.js";
 // 크기를 바꾸는 간격. 구분선을 끄는 동안 셸이 프롬프트를 다시 그릴 틈을 준다.
 const resizeRest = 100;
 
-// 그래픽 카드로 그릴 수 있는지. 맥에서는 아직 확인하지 못해서 윈도우에서만 쓴다.
-// 그래픽 카드가 없어서 CPU로 흉내 내는 컴퓨터에서는 오히려 느리므로 쓰지 않는다.
-const graphics = windows && (() => {
+// 그래픽 카드로 그릴 수 있는지. 그래픽 카드가 없어서 CPU로 흉내 내는 컴퓨터에서는 오히려 느리므로 쓰지 않는다.
+const graphics = (() => {
   const context = document.createElement("canvas").getContext("webgl2", { failIfMajorPerformanceCaveat: true });
   context?.getExtension("WEBGL_lose_context")?.loseContext(); // 쓸 수 있는 개수가 정해져 있어서 바로 돌려준다
   return Boolean(context);
@@ -64,10 +63,8 @@ export class Pane {
     // WebKit은 빈칸 대신 모양만 같은 다른 글자(U+00A0)를 줄 때가 있다. 셸은 그것을 빈칸으로 보지 않는다.
     terminal.onData((text) => this.type(text === "\u00a0" ? " " : text));
     terminal.onBinary((text) => this.type(text));
-    if (windows) {
-      this.steadyClicks();
-      this.copyForClaude();
-    }
+    this.steadyClicks();
+    if (windows) this.copyForClaude();
     this.screen.addEventListener("mouseup", () => {
       const text = terminal.getSelection(); // 터미널 판처럼 끌면 바로 복사한다
       if (text.trim()) send("copy", { text: this.picked ? withoutMarks(text) : text });
@@ -128,10 +125,11 @@ export class Pane {
 
   // steadyClicks는 누르는 동안 마우스가 살짝 밀려도 제자리에서 눌렀다 뗀 것으로 바꾼다. Claude Code(2.1.358)는 한 칸만
   // 밀려도 끌기로 봐서, 선택지를 눌러도 아무 일이 없다. slip보다 멀리 가면 정말 끄는 것이므로 그대로 넘긴다.
+  // Shift나 맥의 ⌥를 누르고 끌면 xterm.js가 글자를 고르는 것이라 건드리지 않는다.
   steadyClicks() {
     const slip = 12;
     let start = null;
-    this.screen.addEventListener("mousedown", (event) => { start = this.claude && event.button === 0 && !event.shiftKey ? event : null; }, true);
+    this.screen.addEventListener("mousedown", (event) => { start = this.claude && event.button === 0 && !event.shiftKey && !event.altKey ? event : null; }, true);
     // xterm.js는 누른 뒤의 움직임을 document에서 듣는다. 그보다 먼저 받으려고 window에서 듣는다.
     const steady = (event) => {
       if (!start || !event.isTrusted) return;
