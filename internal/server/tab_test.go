@@ -229,7 +229,9 @@ func TestClaudeAlerts(t *testing.T) {
 	hear(other, message.Asked)
 	check("다시 답하기 시작하면", alertDone)
 	keys.press([]byte(commandKey + "1"))
-	check("그 탭을 보면", "")
+	check("그 탭을 보면 끝난 표시는 사라지고, 옆 칸은 아직 답하는 중이다", alertWorking)
+	hear(other, message.Stopped)
+	check("옆 칸도 멈추면", "")
 
 	hear(hidden, message.Waiting)
 	keys.press([]byte(commandKey + "2" + commandKey + "1"))
