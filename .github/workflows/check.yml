@@ -10,6 +10,7 @@ on:
 permissions:
   contents: read
 
+# !cancelled()는 앞의 것이 실패해도 마저 돌린다. 한 번 올려서 실패한 것을 모두 보기 위해서다.
 jobs:
   mac:
     runs-on: macos-latest
@@ -23,8 +24,11 @@ jobs:
         run: test -z "$(gofmt -l . | tee /dev/stderr)"
       - run: go vet ./...
       - run: go test -race ./...
+        if: ${{ !cancelled() }}
       - run: node --test desktop/*.test.mjs
+        if: ${{ !cancelled() }}
       - run: ./desktop/build.sh
+        if: ${{ !cancelled() }}
 
   # internal/server와 internal/claude의 나머지 테스트는 /bin/sh와 zsh를 쓰므로 맥에서만 돌린다.
   windows:
@@ -39,5 +43,8 @@ jobs:
           go-version-file: go.mod
       - run: go vet ./...
       - run: go test -v -run "TestTerminal|TestHangup|TestPowerShell" ./internal/pane ./internal/server
+        if: ${{ !cancelled() }}
       - run: go test ./internal/pane ./internal/history ./internal/message ./desktop
+        if: ${{ !cancelled() }}
       - run: powershell -ExecutionPolicy Bypass -File desktop\build.ps1
+        if: ${{ !cancelled() }}

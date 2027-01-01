@@ -13,7 +13,10 @@ import (
 
 // PowerShell이 옮겨 간 폴더와 실행 중인 명령을 알려 줘야 한다. 출력은 기록하지 않는다.
 func TestPowerShellHooks(t *testing.T) {
-	home := t.TempDir()
+	home, err := filepath.EvalSymlinks(t.TempDir()) // RUNNER~1 같은 짧은 이름을 긴 이름으로 바꾼다. PowerShell은 긴 이름으로 알려 준다
+	if err != nil {
+		t.Fatal(err)
+	}
 	other := filepath.Join(home, "한글 폴더's")
 	if err := os.Mkdir(other, 0o700); err != nil {
 		t.Fatal(err)

@@ -1,12 +1,23 @@
 package server
 
 import (
+	"path/filepath"
 	"strings"
 	"testing"
 
 	"ttyl/internal/history"
 	"ttyl/internal/message"
 )
+
+// longTempDir은 임시 폴더를 긴 이름으로 돌려준다. 윈도우의 임시 폴더는 RUNNER~1처럼 짧은 이름일 수 있는데, PowerShell은 긴 이름으로 알려 준다.
+func longTempDir(t *testing.T) string {
+	t.Helper()
+	dir, err := filepath.EvalSymlinks(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	return dir
+}
 
 // 새 탭은 옮겨 간 폴더에서 열리고, 명령이 실행 중인 칸은 물어본 다음 닫아야 한다.
 func TestPowerShellPane(t *testing.T) {
@@ -17,7 +28,7 @@ func TestPowerShellPane(t *testing.T) {
 	first := a.active.panes[0]
 	a.mu.Unlock()
 	d := desk{app: a}
-	folder := t.TempDir()
+	folder := longTempDir(t)
 	d.do(message.Action{Do: "input", Pane: first.Key, Text: "cd '" + folder + "'\r"})
 	in := func(what string) {
 		t.Helper()
@@ -68,7 +79,7 @@ func TestPowerShellPane(t *testing.T) {
 
 // Claude와 나눈 대화를 저장하고, 시크릿 모드에서는 저장하지 않고, 찾은 대화를 새 탭에서 이을 수 있어야 한다.
 func TestPowerShellTalk(t *testing.T) {
-	dir, folder := t.TempDir(), t.TempDir()
+	dir, folder := t.TempDir(), longTempDir(t)
 	a := startOne(t, dir, "", 80)
 	if a.history == nil || a.greeting != greeting {
 		t.Fatalf("기록 파일을 열어야 하는데 오류 %v, 인사 %q", a.unavailable, a.greeting)

@@ -83,7 +83,8 @@ func startZshIn(t *testing.T, dir string) *app {
 		t.Skip("zsh가 없다")
 	}
 	home := t.TempDir()
-	if err := os.WriteFile(filepath.Join(home, ".zshrc"), nil, 0o600); err != nil {
+	// 맥의 기본 프롬프트에는 컴퓨터 이름이 들어간다. 이름이 길면 적어 둔 명령이 두 줄로 나뉘어 찾지 못한다.
+	if err := os.WriteFile(filepath.Join(home, ".zshrc"), []byte("PROMPT='%1~ %# '\n"), 0o600); err != nil {
 		t.Fatal(err)
 	}
 	t.Setenv("HOME", home)
