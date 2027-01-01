@@ -23,6 +23,7 @@ listen({
     if (record) history.read(record);
   },
   command: run,
+  fonts: settings.list,
   show(pane) { send("focus", { pane }); },
   goodbye(reason) {
     $("reason").textContent = reason;

@@ -20,8 +20,8 @@ const themeName = () => (choice.theme === "system" ? (system.matches ? "light" :
 // look은 xterm.js에 넘길 설정이다.
 export function look() {
   const font = choice.font.trim().replaceAll('"', "");
-  return {
-    fontFamily: `${font ? `"${font}", ` : ""}ui-monospace, Menlo, "Cascadia Mono", Consolas, "Apple SD Gothic Neo", "Malgun Gothic", monospace`,
+  return { // 고른 글꼴에 없는 글자는 뒤의 글꼴에서 찾는다. 프롬프트의 아이콘(자물쇠, 폴더, 구분 기호)은 Nerd Font에만 있다
+    fontFamily: `${font ? `"${font}", ` : ""}ui-monospace, Menlo, "Cascadia Mono", Consolas, "Symbols Nerd Font Mono", "MesloLGS NF", "Apple SD Gothic Neo", "Malgun Gothic", monospace`,
     fontSize: choice.fontSize, lineHeight: choice.lineHeight,
     cursorStyle: choice.cursor, cursorBlink: choice.blink,
     theme: themeName() === "light" ? light : dark,

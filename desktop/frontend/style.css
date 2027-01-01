@@ -98,7 +98,7 @@ section[role] { position: fixed; inset: 0; z-index: 30; display: flex; justify-c
 .card label { display: flex; justify-content: space-between; align-items: center; gap: 12px; }
 .card input, .card select { width: 180px; padding: 4px 8px; border-radius: 6px; border: 1px solid var(--line); background: var(--ground); }
 .card select { /* 맥이 그려 주는 모양은 글자를 키우면 위아래가 잘린다 */
-  appearance: none; -webkit-appearance: none; background: var(--ground) no-repeat right 8px center / 10px
+  appearance: none; -webkit-appearance: none; padding-right: 24px; text-overflow: ellipsis; background: var(--ground) no-repeat right 8px center / 10px
   url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 10 6'%3E%3Cpath d='M1 1l4 4 4-4' fill='none' stroke='%23888' stroke-width='1.5'/%3E%3C/svg%3E");
 }
 .card button { justify-self: end; background: var(--raised); border: 1px solid var(--line); }

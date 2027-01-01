@@ -77,6 +77,8 @@ func (b *bridge) do(m message.Action) {
 		if strings.HasPrefix(m.Text, "https://") || strings.HasPrefix(m.Text, "http://") {
 			b.app.Browser.OpenURL(m.Text)
 		}
+	case "fonts":
+		go func() { b.tell("fonts", fontFamilies()) }()
 	case "copy":
 		b.app.Clipboard.SetText(m.Text)
 	default:

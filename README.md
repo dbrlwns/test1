@@ -46,7 +46,10 @@ exGo/
 │   ├── bridge.go            서버와 화면 사이에서 소식을 전해요
 │   ├── build.sh             ttyl.app을 만들어요
 │   ├── build.ps1            윈도우에서 ttyl.exe를 만들어요
+│   ├── fonts_darwin.go      맥에 설치된 글꼴의 이름을 알아내요
+│   ├── fonts_windows.go     윈도우에 설치된 글꼴의 이름을 알아내요
 │   ├── taskbar_windows.go   창을 최대화해도 숨은 작업 표시줄이 올라오게 해요
+│   ├── fonts_test.go        글꼴 목록의 테스트
 │   ├── hangul.test.mjs      hangul.js의 테스트
 │   ├── guide.test.mjs       단축키 안내와 윈도우 단축키에 빠진 것이 없는지 보는 테스트
 │   └── frontend/            창 안의 화면

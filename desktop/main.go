@@ -49,7 +49,8 @@ func run() error {
 	if err != nil {
 		return err
 	}
-	if os.Getenv("TERM") == "" {
+	// 터미널에서 open으로 켜면 TERM은 물려받지만 폴더는 Finder에서 켰을 때처럼 /다.
+	if folder, _ := os.Getwd(); os.Getenv("TERM") == "" || folder == "/" {
 		likeTerminal()
 	}
 	frontend, err := fs.Sub(files, "frontend")

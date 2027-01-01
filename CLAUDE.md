@@ -28,7 +28,7 @@ go run .
 for d in . level?; do (cd $d && echo "== $d" && gofmt -l . && go vet ./... && go build -o /dev/null ./...); done
 ```
 
-테스트는 메인 프로젝트의 `internal/server`, `internal/pane`, `internal/history`, `internal/claude`와 `level0`의 16, 23, 24, 25장에 있고, `level1`~`level4`에는 없다. 전체와 하나만 실행하는 방법이다. 칸을 여닫는 코드는 여러 고루틴이 얽혀 있어서 `-race`로 돌려야 제대로 확인된다.
+테스트는 메인 프로젝트의 `internal/server`, `internal/pane`, `internal/history`, `internal/claude`, `internal/message`, `desktop`과 `level0`의 16, 23, 24, 25장에 있고, `level1`~`level4`에는 없다. 전체와 하나만 실행하는 방법이다. 칸을 여닫는 코드는 여러 고루틴이 얽혀 있어서 `-race`로 돌려야 제대로 확인된다.
 
 ```bash
 go test -race ./...
@@ -187,14 +187,15 @@ CGO_ENABLED=0 GOOS=windows go vet ./...
 - xterm.js는 창이나 칸이 선택됐다는 신호(`\x1b[I`, `\x1b[O`)도 `input`으로 보낸다. 키가 아니므로 `desk.do`가 알림과 `asked`를 지우지 않는다.
 - 터미널 위에 뜨는 창은 모두 `section[role]`이고 `dialog()`가 맨 앞의 것을 찾는다. 새로 만들면 `commands.close`(⌘W)에도 더한다. Esc로 닫을 때는 `preventDefault`를 해야 한다. 안 하면 Esc가 셸로도 들어가 다음 글자를 삼킨다.
 - 설정 가운데 보이는 것(글꼴, 커서, 여백)은 앱이 `localStorage`에, 탭의 이름과 색은 서버가 `layout.json`에 둔다. `tab.name`은 저절로 정한 이름이고 보여 줄 때는 `label`을 쓴다. 탭의 색을 더하면 `tab.go`의 `tabColors`, `style.css`, `index.html`을 함께 고친다.
+- 글꼴 목록은 설정 창을 열 때 `fonts`로 물으면 `fontFamilies`(`fonts_darwin.go`, `fonts_windows.go`)가 답한다. 너비가 일정한 것을 고르는 일은 `settings.js`가 한다. 프롬프트의 아이콘은 `look.js`가 기본 글꼴 뒤에 둔 Nerd Font에서 찾는다. 그보다 앞에 두면 기본 글꼴이 Nerd Font로 바뀐다.
 - 글자 크기는 탭 줄(`tabSize`, 설정에서만 바꾼다)과 나머지(`fontSize`, 단축키로도 바꾼다) 둘이다. `look.js`의 `dress`가 `--scale`을 정하고 `style.css`가 터미널이 아닌 곳을 그만큼 키운다. 새로 뜨는 창은 `.card`나 `.sheet`를 쓰면 따라간다. `zoom` 안에서는 `vw`, `vh`를 쓰지 않는다. WebKit과 크롬이 다르게 계산한다. `--scale`은 창의 너비를 640으로 나눈 값을 넘지 않아서, 좁은 창은 그냥 `@media (max-width: 640px)`로 맞추면 된다.
-- Finder에서 켜면 `TERM`, `LANG`이 없고 `PATH`도 짧다. `likeTerminal`이 `LANG`을 정하고 `message.LoginKey`를 켜서, 셸이 로그인 셸로 뜬다. 터미널 판에서는 로그인 셸로 띄우지 않는다.
+- Finder에서 켜면 `TERM`, `LANG`이 없고 `PATH`도 짧다. 터미널에서 `open`으로 켜면 `TERM`은 있지만 폴더가 `/`라서, 이것도 같게 다룬다. `likeTerminal`이 `LANG`을 정하고 `message.LoginKey`를 켜서, 셸이 로그인 셸로 뜬다. 터미널 판에서는 로그인 셸로 띄우지 않는다.
 - 앱을 자동으로 확인할 때 뒤에서 보내는 클릭과 키는 진짜와 다르다. 제목 줄이 클릭을 가로채는 버그는 뒤에서 누르면 보이지 않았고, 한글은 뒤에서 치면 낱자로 끊긴다. 진짜 마우스와 입력기로 확인한다. `HOME`은 `open --env HOME=…`으로 바꾼다.
 
 ### 윈도우 앱 (메인 프로젝트)
 
 - 셸과 Claude Code가 도는 것까지 윈도우 11에서 확인했다. 확인할 것과 안 되는 것은 `windows.md`에 있다. 확인하거나 만들면 거기서 지운다.
-- 운영체제마다 다른 코드는 `terminal`, `detached`, `lock` 세 곳뿐이고 `_darwin.go`와 `_windows.go`에 있다. 다른 파일에서 `syscall`의 맥 전용 함수를 부르지 않는다.
+- 운영체제마다 다른 코드는 `internal`에서는 `terminal`, `detached`, `lock` 세 곳뿐이고 `_darwin.go`와 `_windows.go`에 있다. `desktop`에는 글꼴 목록(`fonts_*.go`)과 `taskbar_windows.go`가 있다. 다른 파일에서 `syscall`의 맥 전용 함수를 부르지 않는다.
 - 터미널 판(`main.go`, `client.go`)은 `!windows`다. `Connect`는 앱도 쓰므로 `connect.go`에 따로 둔다.
 - 명령은 입력한 글과 폴더, 시각만 저장하고 출력과 종료 코드는 저장하지 않는다. 사용자가 정한 것이다(2026-12-31). `Pane.RecordsOutput`과 `search.go`의 `savesOutput`이 거짓이다. 종료 코드가 없어서 끝난 것과 중단된 것을 구분하지 않고 "끝남"으로 보여 준다.
 - SQLite는 `modernc.org/sqlite`(Go로 옮긴 것)로 연다. C 컴파일러가 없어도 되고 `CGO_ENABLED=0`으로 빌드된다. 맥은 `go-sqlite3`다. 다른 것은 `history/driver_*.go`에만 둔다. 이 라이브러리는 모르는 설정 이름을 조용히 무시하므로, 여는 설정을 더하면 정말 켜졌는지 테스트로 확인한다. `LIKE`가 느려서 `ttyl_contains`로 견주고, 답이 `LIKE`와 같은지는 `TestContainsLikeSQLite`가 확인한다.
