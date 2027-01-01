@@ -1,456 +1,50 @@
-# ttyl
+# TTYL
 
-창을 닫아도 작업이 계속되는 다중 터미널이에요. 탭을 여러 개 열고 탭마다 두 칸으로 나눠 쓰고, 지금까지 실행한 명령과 출력, Claude와 나눈 대화를 찾아볼 수 있어요.
+**English** | [한국어](README.ko.md)
 
-```bash
-cd ~/Desktop/exGo && go run .
-```
+A terminal for macOS and Windows that keeps your work running after you close the window.
 
-| 키 | 하는 일 |
-|---|---|
-| Ctrl+B를 눌렀다 뗀 뒤 `T` | 새 탭 만들기. 9개까지 열 수 있어요 |
-| Ctrl+B를 눌렀다 뗀 뒤 `1`~`9` | 그 번호의 탭으로 가기 |
-| Ctrl+B를 눌렀다 뗀 뒤 `N` | 지금 탭을 두 칸으로 나누기 |
-| Ctrl+B를 눌렀다 뗀 뒤 `S` | 두 칸을 좌우나 위아래로 바꾸기 |
-| Ctrl+B를 눌렀다 뗀 뒤 ← → | 옆 칸으로 가기. ↑ ↓도 돼요 |
-| Ctrl+B를 눌렀다 뗀 뒤 `Z` | 지금 칸만 크게 보기. 한 번 더 누르면 되돌리기 |
-| Ctrl+B를 눌렀다 뗀 뒤 `W` | 지금 칸 닫기. 칸이 하나면 탭이 닫혀요. 실행 중인 명령이 있으면 먼저 물어봐요 |
-| Ctrl+B를 눌렀다 뗀 뒤 `R` | 칸 크기 조절. → 크게, ← 작게, `=` 똑같이, Enter 끝내기 |
-| Ctrl+B를 눌렀다 뗀 뒤 `P` | 지금 칸의 시크릿 모드 켜고 끄기. 켠 동안에는 기록하지 않아요 |
-| Ctrl+B를 눌렀다 뗀 뒤 `/` | 기록 검색. 찾은 대화를 잇거나, 명령을 다시 쓰거나, 지울 수 있어요 |
-| Ctrl+B를 눌렀다 뗀 뒤 `U` | 지나간 화면 올려 보기와 복사 |
-| Ctrl+B를 눌렀다 뗀 뒤 `M` | 마우스 켜고 끄기 |
-| Ctrl+B를 눌렀다 뗀 뒤 `?` | 모든 단축키 보기 |
-| Ctrl+B를 눌렀다 뗀 뒤 `D` | 화면만 닫기. 셸은 뒤에서 계속 돌아요 |
-| 마우스로 드래그 | 그 칸의 글자만 바로 복사 |
-| 휠, 누르기, 구분선 끌기 | 올려 보기, 칸이나 탭으로 가기, 크기 바꾸기 |
-| 같은 명령을 다시 실행 | 이어서 보기 |
-| `exit` 입력 | 이것도 지금 칸 닫기. 칸을 모두 닫으면 완전히 끝나요 |
+- **Close it, come back later.** Your shells and Claude Code sessions keep running in the background.
+- **Tabs and split panes.** Up to 9 tabs, with two panes each.
+- **Searchable history.** Find past commands, their output, and your Claude Code conversations. Everything stays on your computer.
+- **Claude Code status.** Each tab shows whether Claude is working, done, or waiting for you.
 
-Ctrl+B를 누르면 맨 아랫줄에 다음에 누를 수 있는 키가 나와요. 방향키는 **꼭 Ctrl에서 손을 떼고** 누르세요. Ctrl을 누른 채로 ← →를 누르면 맥이 바탕화면을 옮기는 단축키로 알아들어서, 이 프로그램까지 오지 않아요. 나머지 키는 Ctrl을 누르고 있어도 돼요. 한글 입력 상태에서 `N`이나 `W`가 바로 안 먹으면 Ctrl을 누른 채로 눌러 보세요.
+The interface is in Korean for now. On Windows, command output is not saved.
 
-**맥 앱으로도 쓸 수 있어요.** 같은 셸과 기록을 창으로 보여 줘요. 자세한 내용은 [맥 앱](#맥-앱)에 있어요. 윈도우 앱도 셸과 Claude, 기록까지 돼요. 다만 명령의 출력은 저장하지 않아요. 확인할 것과 안 되는 것은 [windows.md](windows.md)에 있어요.
+## Install
 
-아랫줄이 바뀌지 않으면 Ctrl+B가 이 프로그램에 도착하지 않은 거예요. herdr나 tmux 안에서 실행하면 그 프로그램이 Ctrl+B를 먼저 가져가니, 새 터미널 창에서 바로 실행하세요.
+There are no prebuilt downloads yet, so you build it yourself. You need [Git](https://git-scm.com/) and [Go](https://go.dev/dl/) 1.27.5 or later.
 
-[level4](level4/README.md)에서 시작해서 새 기능을 하나씩 더해 가요. `level0`~`level4`는 공부용이라 그대로 두고, 이 프로그램과 코드를 나눠 쓰지 않아요. 기능마다 왜 그렇게 만들었고 어디에서 실패했는지는 [history.md](history.md)에, 앞으로 무엇을 만들지는 [spec.md](spec.md)에 적어 둬요.
+### macOS
 
-## 폴더 구조
-
-```
-exGo/
-├── main.go                  터미널 판의 시작점. 화면 담당으로 돌지, 서버로 돌지 골라요
-├── windows.md               윈도우 앱에서 확인할 것과 아직 안 되는 것
-├── desktop/                 맥 앱과 윈도우 앱
-│   ├── main.go              앱의 시작점. 창과 메뉴, 단축키를 만들어요
-│   ├── bridge.go            서버와 화면 사이에서 소식을 전해요
-│   ├── build.sh             ttyl.app을 만들어요
-│   ├── build.ps1            윈도우에서 ttyl.exe를 만들어요
-│   ├── fonts_darwin.go      맥에 설치된 글꼴의 이름을 알아내요
-│   ├── fonts_windows.go     윈도우에 설치된 글꼴의 이름을 알아내요
-│   ├── taskbar_windows.go   창을 최대화해도 숨은 작업 표시줄이 올라오게 해요
-│   ├── fonts_test.go        글꼴 목록의 테스트
-│   ├── drop.test.mjs        drop.js의 테스트
-│   ├── hangul.test.mjs      hangul.js의 테스트
-│   ├── guide.test.mjs       단축키 안내와 윈도우 단축키에 빠진 것이 없는지 보는 테스트
-│   └── frontend/            창 안의 화면
-│       ├── app.js           탭과 칸을 서버가 알려 준 대로 놓아요
-│       ├── terminal.js      칸 하나. 글자는 xterm.js가 그려요
-│       ├── hangul.js        한글이 낱자로 흩어지지 않게 해요
-│       ├── drop.js          끌어다 놓은 파일의 경로를 셸에 맞게 적어요
-│       ├── keys.js          윈도우의 단축키
-│       ├── frame.js         윈도우의 창 단추(최소화, 최대화, 닫기)
-│       ├── history.js       기록 찾기 화면
-│       ├── look.js          글꼴, 커서, 색처럼 보이는 것을 저장하고 적용해요
-│       ├── settings.js      설정 창
-│       ├── bridge.js        bridge.go와 이야기해요
-│       └── xterm/           xterm.js 6.0.0과 부품들. 남이 만든 것이라 고치지 않아요
-└── internal/
-    ├── client/
-    │   ├── connect.go       서버에 접속하고, 없으면 띄워요. 앱도 써요
-    │   ├── detach_*.go      서버를 창에서 떼어 내요. 맥용과 윈도우용이 따로 있어요
-    │   └── client.go        터미널 판의 화면. 키를 보내고, 받은 그림을 보여 줘요
-    ├── server/
-    │   ├── server.go        접속을 받고 그림을 보내요
-    │   ├── lock_*.go        서버가 하나만 돌게 해요. 맥용과 윈도우용이 따로 있어요
-    │   ├── desktop.go       맥 앱에는 칸마다 따로 보내고, 앱이 시킨 일을 해요
-    │   ├── desktop_test.go  desktop.go의 테스트
-    │   ├── app.go           키를 칸에 나눠 주고, 보고 있는 탭을 한 화면으로 합쳐요
-    │   ├── app_test.go      app.go의 테스트
-    │   ├── tab.go           탭과 칸을 만들고, 없애고, 제자리에 놓아요
-    │   ├── tab_test.go      tab.go의 테스트
-    │   ├── shell_windows_test.go  윈도우에서 새 탭의 폴더와 닫기 전에 묻기의 테스트
-    │   ├── layout.go        서버가 꺼져도 되살릴 수 있게 배치를 적어 둬요
-    │   ├── layout_test.go   되살리기, 크게 보기, 이어 하기의 테스트
-    │   ├── mouse.go         마우스로 고르고, 올려 보고, 옮겨 가요
-    │   ├── mouse_test.go    mouse.go의 테스트
-    │   ├── search.go        검색 화면
-    │   └── help.go          단축키 화면
-    ├── pane/
-    │   ├── pane.go          칸 하나. 셸과 그 화면 표
-    │   ├── terminal_*.go    셸을 가짜 터미널에 띄우고, 셸이 있는 폴더를 알아내요. 맥용과 윈도우용이 따로 있어요
-    │   ├── terminal_test.go 맥과 윈도우에서 모두 도는 테스트
-    │   ├── scroll.go        지나간 화면 올려 보기
-    │   ├── scroll_test.go   scroll.go의 테스트
-    │   ├── snapshot.go      지금 화면을 다른 터미널에 똑같이 그리는 신호를 만들어요
-    │   ├── repeat.go        앞 글자를 반복하라는 신호를 풀어 써요
-    │   ├── record.go        명령이 언제 시작하고 끝났는지 알아내요
-    │   ├── hooks.zsh        셸이 시작과 끝을 알려 주게 하는 스크립트
-    │   ├── hooks.ps1        윈도우의 PowerShell이 실행 중인 명령과 폴더, 켜 둔 Claude가 하는 일을 알려 주게 하는 스크립트
-    │   └── hooks_windows_test.go  hooks.ps1의 테스트
-    ├── claude/
-    │   ├── claude.go        칸에서 켠 Claude와 나눈 대화를 서버에 알려요
-    │   └── claude_test.go   claude 폴더의 테스트
-    ├── history/
-    │   ├── history.go       세션, 명령, 대화를 SQLite에 저장하고 찾아요
-    │   ├── history_test.go  history 폴더의 테스트
-    │   ├── driver_*.go      SQLite를 여는 라이브러리. 맥용과 윈도우용이 따로 있어요
-    │   ├── driver_windows_test.go  윈도우에서 글자를 견주는 방법의 테스트
-    │   └── schema.go        기록 표의 구조. 옛 파일을 새 구조로 바꿔요
-    └── message/
-        ├── message.go       화면 담당과 서버가 주고받는 내용, 기록 폴더의 위치
-        ├── message_test.go  옛 이름(exGo)의 기록 폴더를 이어 쓰는지 보는 테스트
-        └── desktop.go       맥 앱과 서버가 주고받는 내용
-```
-
-"화면 표"는 칸의 몇 번째 줄, 몇 번째 자리에 어떤 글자가 있는지 적어 둔 표예요.
-
-`internal`은 Go가 정해 둔 폴더 이름이에요. 이 안의 코드는 다른 프로젝트에서 가져다 쓸 수 없어요. 그래서 다른 사람 걱정 없이 마음껏 고칠 수 있어요.
-
-### 누가 누구를 쓰나
-
-화살표는 "가져다 쓴다(`import`)"는 뜻이에요.
-
-```
-main ─┬─→ client ───→ message
-      ├─→ claude ───→ message
-      │
-      └─→ server ─┬─→ message
-                  ├─→ claude ───→ message
-                  ├─→ history
-                  └─→ pane ─┬─→ history
-                            └─→ message
-```
-
-맥 앱의 `desktop/main.go`도 `main`과 똑같이 `client`, `server`, `claude`, `message`를 써요. 서버가 앱 안에 들어 있는 셈이에요.
-
-화살표는 늘 한 방향이에요. 두 폴더가 서로를 `import`하면 Go는 빌드해 주지 않아요. 예를 들어 `pane`이 `server`를 부르고 싶어지면, 그 코드는 `server`에 있어야 한다는 신호예요.
-
-## 키 하나가 지나가는 길
-
-`ls`를 치고 Enter를 누르면 이렇게 움직여요.
-
-| 순서 | 어디에서 | 하는 일 |
-|---|---|---|
-| 1 | `client`의 `show` | 키를 읽어 `message.Request`에 담아 보내요 |
-| 2 | `server`의 `listen`, `press` | Ctrl+B 단축키면 여기서 처리하고, 아니면 선택된 칸에 넘겨요 |
-| 3 | `pane`의 `Write` | 셸에 넣어요 |
-| 4 | `server`의 `watch` | 셸의 출력을 `Read`로 읽고, `Update`로 화면 표에 적어요 |
-| 5 | `history`의 `Save` | 시작했거나 끝난 명령이 있으면 저장해요 |
-| 6 | `server`의 `serve`, `frame` | 칸들을 한 화면으로 합쳐 `message.Reply`에 담아 보내요 |
-| 7 | `client`의 `show` | 받은 그림을 내 터미널에 써요 |
-
-## 맥 앱
-
-먼저 앱을 만들어요. 처음에는 조금 오래 걸려요.
+Requires macOS 13 or later and the Xcode Command Line Tools (`xcode-select --install`).
 
 ```bash
-cd ~/Desktop/exGo && ./desktop/build.sh
+git clone https://github.com/dbrlwns/ttyl.git
+cd ttyl
+./desktop/build.sh
+open desktop/build/ttyl.app
 ```
 
-```bash
-open ~/Desktop/exGo/desktop/build/ttyl.app
+To keep it, drag `ttyl.app` into your Applications folder.
+
+### Windows
+
+Requires Windows 11, or Windows 10 (1809 or later) with the WebView2 runtime.
+
+```powershell
+git clone https://github.com/dbrlwns/ttyl.git
+cd ttyl
+powershell -ExecutionPolicy Bypass -File desktop\build.ps1
+.\desktop\build\ttyl.exe
 ```
 
-| 단축키 | 하는 일 |
-|---|---|
-| ⌘T, ⌘1~⌘9 | 새 탭, 그 번호의 탭으로 가기 |
-| ⌘D, ⇧⌘D | 칸 나누기, 좌우·위아래 바꾸기 |
-| ⌘[ ⌘] | 옆 칸으로 가기 |
-| ⇧⌘Enter | 칸 크게 보기 |
-| ⌘W | 칸 닫기. 실행 중인 명령이 있으면 먼저 물어봐요 |
-| ⌘F | 기록 찾기. Enter로 대화를 잇거나 명령을 다시 써요 |
-| ⇧⌘P | 시크릿 모드 |
-| ⌘+ ⌘- ⌘0 | 글자 크기. 터미널과 함께 기록, 안내의 글자도 바뀌어요. 탭의 글자는 설정에서 따로 정해요 |
-| ⌘, | 설정. 글꼴, 줄 간격, 커서, 밝기, 여백을 고르고, 지금 탭에 이름과 색을 붙여요 |
-| ⌘/ | 단축키 안내. 탭 줄 오른쪽의 키보드 그림을 눌러도 열려요 |
+## Use
 
-글자를 끌어서 고르면 바로 복사되고, 주소는 ⌘를 누른 채 누르면 열려요. 앱에서는 Ctrl+B를 쓰지 않아서, 누르면 셸로 들어가요.
+Press `⌘/` on macOS or `Ctrl+Shift+/` on Windows to see all shortcuts.
 
-- **터미널 판과 같은 서버를 써요.** 창을 닫아도 셸은 계속 돌아요. 앱에서 하던 일을 터미널에서 `go run .`으로 이어 볼 수 있고, 반대로도 돼요. 한 번에 한 창에서만 볼 수 있어서, 새로 연 쪽이 가져가요.
-- **앱이 이어지지 않는다고 하면** 옛 서버가 돌고 있는 거예요. 터미널에서 ttyl을 켜서 칸을 모두 닫고 다시 접속하세요.
-- **맥이 폴더를 열어도 되는지 물을 수 있어요.** 데스크탑이나 문서 폴더에서 처음 일할 때예요. 답할 때까지 그 칸은 멈춰 있어요. 앱을 새로 만들면 다시 물을 수 있어요.
-- **Claude가 답을 마치거나 기다리면 맥의 알림으로도 알려 줘요.** 알림이 오지 않으면 시스템 설정 → 알림 → ttyl에서 켜세요.
+On macOS you can also run it inside your terminal with `go run .`, then press `Ctrl+B` and `?` for shortcuts.
 
-### 터미널 판과 다르게 움직이는 곳
+## License
 
-터미널 판에서는 서버가 모든 칸을 그림 한 장으로 합쳐 보내요. 앱에서는 이렇게 달라요.
-
-1. 앱이 접속하면 `server/desktop.go`의 `startFeeds`가 칸마다 보낼 것을 따로 준비해요.
-2. 앱이 칸의 크기를 알려 주면, `Snapshot`이 그때까지의 화면을 통째로 만들어 보내요.
-3. 그 뒤로는 셸의 출력을 칸마다 그대로 보내고, xterm.js가 그려요. 다 그렸다는 답이 와야 다음 것을 보내요. 1MB 넘게 밀리면 다시 화면을 통째로 보내요.
-4. 탭과 칸의 모습은 `state`가 따로 알려 줘요. 앱은 그대로 놓기만 하고, 만들고 없애는 일은 터미널 판과 같은 코드가 해요.
-
-한글은 `hangul.js`가 조합 중인 글자를 붙잡아 뒀다가, 다음 글자로 넘어갈 때 셸에 보내요. 이것이 없으면 "안녕"이 "ㅇㄴ"으로 들어가요.
-
-## 탭과 Claude 표시
-
-처음에는 칸 하나로 시작해요. 탭을 하나 더 열면 맨 윗줄에 탭 줄이 생겨요.
-
-```
- 1✓ exGo·claude  2 shop  3! blog·claude              Ctrl+B 떼고 숫자
-```
-
-탭 이름은 그 칸의 폴더와 실행 중인 프로그램이에요. 숫자 옆의 표시는 그 탭의 **Claude**가 무엇을 하는지 알려 줘요.
-
-| 표시 | 뜻 | 사라지는 때 |
-|---|---|---|
-| `*` | 답하는 중이에요 | 답변이 끝나거나, 내가 중단하면 |
-| `✓` | 답변이 끝났어요 | 그 탭을 보면 |
-| `!` | 허락이나 대답을 기다려요. 오류로 멈췄을 때도 나와요 | Enter나 번호로 대답하면. 이미 와 있는 칸의 Claude를 마우스로 눌러도 돼요 |
-
-앱에서는 색 점과 함께 "작업 중", "완료", "변경 확인", "질문", "계획 확인", "허락 요청", "오류"라는 글자로 나와요. 탭이 많아서 자리가 모자라면 점만 남고, 마우스를 올리면 글자가 보여요. 앱에서는 보고 있던 탭에도 "완료"가 나오고, 다음 키를 입력하면 사라져요.
-
-처음 생겼을 때는 맨 아랫줄에도 한 번 알려 줘요. 시크릿 모드에서도 표시는 나오고, 저장만 하지 않아요. zsh와 윈도우의 PowerShell에서 `claude`로 켠 Claude만 알 수 있어요. `--settings`를 직접 넘기거나, zsh에서 빈칸으로 시작하면 표시가 나오지 않아요.
-
-## 새 칸이 생기는 과정
-
-Ctrl+B 다음에 `N`을 누르면 이렇게 움직여요.
-
-1. `server/app.go`의 `typed`가 Ctrl+B 다음에 온 `N`을 `command`에 넘기고, `command`가 `server/tab.go`의 `addPane`을 불러요.
-2. `addPane`은 두 칸이 놓일 자리를 `places`로 먼저 계산해요. 너비 10글자나 높이 3줄보다 작아지면 만들지 않고 맨 아랫줄에 이유를 보여 줘요.
-3. `pane.New`로 셸을 띄워 탭에 더해요. 이제 새 칸이 선택된 칸이에요.
-4. `layout`이 모든 칸의 자리와 크기를 다시 맞춰요. 가려진 탭의 칸도 함께 맞춰요.
-5. `go a.watch`로 새 칸의 출력을 읽는 고루틴을 띄워요. 고루틴은 칸마다 하나씩 있어요.
-
-`T`를 누르면 `addTab`이 새 탭을 만들고, 그 안에 칸 하나를 같은 방법으로 띄워요.
-
-새 칸과 새 탭은 **지금 칸에서 `cd`로 옮겨 간 폴더**에서 시작해요. 셸이 명령을 실행하는 중이면 물어볼 수 없어서, `pane/terminal_darwin.go`의 `folder`가 셸 대신 맥에 물어봐요.
-
-## 칸이 닫히는 과정
-
-Ctrl+B 다음에 `W`를 누르면 이렇게 움직여요.
-
-1. `command`가 `closePane`을 불러요. 명령이 실행 중이면 닫지 않고 맨 아랫줄에 알려 줘요. 이때는 Ctrl+B `W`를 한 번 더 눌러야 닫혀요.
-2. `pane`의 `Hangup`이 셸에 "터미널이 닫혔다"는 신호를 보내요. 터미널 창을 그냥 닫았을 때 셸이 받는 신호와 같아요. 셸은 실행 중이던 명령과 함께 끝나요.
-3. 그 칸의 출력을 읽던 `watch`가 셸이 끝난 것을 알고, 끝나지 않은 명령과 세션의 끝을 저장한 뒤 `remove`를 불러요.
-4. `remove`가 칸을 빼고, `layout`이 남은 칸을 넓혀요. 탭의 마지막 칸이었으면 탭도 없애고, 직전에 보던 탭으로 돌아가요.
-
-`exit`를 입력하면 셸이 스스로 끝나고, 그 뒤는 3번부터 똑같아요.
-
-명령이 실행 중인지는 명령을 기록하면서 알게 돼요. 그래서 기록하지 않는 명령(zsh가 아니거나 빈칸으로 시작한 명령)은 묻지 않고 바로 닫혀요.
-
-## 칸 크기가 바뀌는 과정
-
-Ctrl+B 다음에 `R`을 누르면 방향키가 셸로 가지 않고 크기를 바꿔요. Ctrl+B를 다시 누르지 않고 이어서 누를 수 있어요.
-
-1. `resizeKey`가 방향키를 받아 `enlarge`를 불러요. 좌우로 놓았으면 두 글자씩, 위아래로 놓았으면 한 줄씩 바뀌어요.
-2. `enlarge`는 선택된 칸을 키우고 옆 칸을 줄여요. 어느 칸도 너비 10글자, 높이 3줄보다 작아지지 않아요.
-3. 바뀐 크기를 첫 칸의 비율(`ratio`)로 적어 둬요. 창 크기가 바뀌면 `split`이 이 비율대로 다시 나눠요.
-
-Enter나 Esc를 누르면 끝나요. 다른 키를 누르면 조절이 끝나고, 그 키는 셸로 들어가요.
-
-구분선을 마우스로 끌면 `moveDivider`가 같은 방법으로 비율을 바꿔요.
-
-칸의 너비가 바뀔 때는 `pane.go`의 `erasePrompt`가 프롬프트를 먼저 지워요. 긴 프롬프트가 좁은 칸에서 여러 줄로 나뉘면, zsh가 다시 그릴 때 조각이 남기 때문이에요. 지운 프롬프트는 zsh가 바로 다시 그려요.
-
-## 칸 하나를 크게 보기
-
-Ctrl+B 다음에 `Z`를 누르면 `zoom`이 지금 칸만 창 전체에 보여 줘요. 옆 칸은 가려진 채로 계속 돌아요.
-
-- 크게 보는 동안 Ctrl+B 다음에 ← →를 누르면, 크게 보는 채로 옆 칸이 나와요.
-- 가려진 칸의 Claude가 답변을 마치거나 대답을 기다리면 맨 아랫줄에 알려 줘요.
-- 크기 조절과 좌우·위아래 바꾸기는 `Z`로 되돌린 다음에 할 수 있어요.
-
-## 서버가 꺼졌다 켜졌을 때
-
-컴퓨터를 다시 켜거나 서버가 갑자기 꺼져도, 다음에 켤 때 탭과 칸이 그대로 열려요.
-
-1. 무언가 바뀌면 2초 뒤에 `saveLayout`이 기록 폴더의 `layout.json`에 배치를 적어요. 탭과 칸의 자리, 폴더, 켜져 있던 Claude의 대화 번호가 들어가요. 화면의 글자는 적지 않아요.
-2. 서버가 켜질 때 이 파일이 있으면 `restore`가 그대로 열어요.
-3. Claude가 켜져 있던 칸에는 `claude --resume …`을 적어 둬요. **Enter를 눌러야 이어져요.** 여러 대화가 한꺼번에 켜지지 않게 하려고 저절로 실행하지 않아요.
-
-- 실행 중이던 다른 명령은 되살리지 않아요. 무엇을 했는지는 `Ctrl+B /`에서 볼 수 있어요.
-- 시크릿 모드인 칸은 폴더와 대화를 적지 않아요. 되살릴 때도 시크릿 모드로 열려요.
-- 칸을 모두 직접 닫으면 파일을 지워요. 다음에는 칸 하나로 새로 시작해요.
-
-## 기록이 저장되는 과정
-
-칸 하나가 열려서 닫힐 때까지가 세션 하나예요. 명령마다 세션 번호를 함께 적어서, 어느 칸에서 실행했는지 알 수 있어요.
-
-1. 칸이 열리면 `watch`가 `SaveSession`으로 세션을 저장해요.
-2. 명령을 시작하면 `Save`로 바로 저장해요. 이때는 검색 화면에 "실행 중"으로 나와요.
-3. 명령이 끝나면 같은 기록에 종료 코드와 출력을 채워요. 끝나기 전에 칸을 닫으면 그때까지의 출력을 적고, "중단됨"으로 보여 줘요.
-4. 칸이 닫히면 세션이 끝난 시각을 적어요.
-
-서버가 갑자기 꺼지면 3번과 4번을 하지 못해요. 다음에 서버가 켜질 때 `CloseLeftovers`가 "중단됨"으로 정리해요.
-
-세션이 없던 때의 기록 파일은 처음 열 때 새 구조로 바꿔요. 바꾸기 전의 파일은 같은 폴더에 `history-v0.db`로 남겨 둬요. 옛 명령은 어느 칸에서 실행했는지 알 수 없어서 세션 번호가 비어 있어요.
-
-## Claude와 나눈 대화가 저장되는 과정
-
-Claude Code에는 정해진 순간에 다른 프로그램을 불러 주는 "훅"이 있어요. ttyl은 질문을 보냈을 때와 답변이 끝났을 때의 내용을 저장해요. 지난 대화를 이어서 켰다는 소식도 받는데, 되살릴 대화를 알아 두는 데만 써요.
-
-1. 서버가 켜질 때 `claude`의 `Install`이 기록 폴더에 훅 설정(`claude.json`)과 훅이 부를 프로그램(`ttyl-hook`)을 놓아요. `ttyl-hook`은 ttyl을 복사한 거예요.
-2. 칸에서 `claude`를 입력하면 `hooks.zsh`가 이 설정을 더해서 실행해요. 내 Claude 설정 파일은 고치지 않아요.
-3. 질문하거나 답변이 끝나면 Claude Code가 `ttyl-hook`을 부르고, `Hook`이 그 내용을 서버에 보내요.
-4. 서버의 `saveClaude`가 어느 칸에서 왔는지 찾아서, 그 칸의 세션으로 저장해요.
-
-이런 대화는 저장하지 않아요.
-
-- zsh와 윈도우의 PowerShell이 아닌 셸에서 켠 Claude
-- 시크릿 모드인 칸에서 묻거나 답한 대화
-- 빈칸을 먼저 치고 ` claude`로 켠 Claude
-- `--settings`를 직접 넘긴 Claude. Claude Code가 설정을 하나만 받아서, 내가 넘긴 것을 따라요.
-- `/Users/…/claude`처럼 경로로 켰거나, 다른 스크립트가 켠 Claude
-
-답변은 마지막에 정리한 글만 저장해요. 도중에 쓴 글과 도구를 쓴 내용은 저장하지 않아요. 저장하지 못한 이유는 기록 폴더의 `server.log`에 남아요.
-
-## 지나간 화면 올려 보기와 복사
-
-`Ctrl+B U`를 누르면 한 쪽 위로 올라가요. 색이 뒤집힌 줄이 지금 있는 줄이에요.
-
-| 키 | 하는 일 |
-|---|---|
-| ↑ ↓ | 한 줄씩 옮기기 |
-| `U` `D` | 한 쪽씩 넘기기. fn+↑ fn+↓도 돼요 |
-| Space | 여기부터 여러 줄 고르기. ↑ ↓로 늘려요 |
-| Enter | 고른 줄을 복사하고 끝내기. 고르지 않았으면 지금 있는 줄만 복사해요 |
-| Esc | 끝내기. 고르는 중이면 고르기만 취소해요 |
-
-- 칸이 좁아서 여러 줄로 나뉜 긴 주소나 명령은 한 줄로 이어서 복사해요.
-- 올려 보는 동안 셸이 새로 출력해도 보던 글은 움직이지 않아요. 한 칸을 올려 둔 채로 옆 칸에서 일할 수도 있어요.
-- 칸의 크기가 바뀌면 올려 보기가 끝나요.
-- zsh 칸은 지나간 줄을 2000줄까지, 다른 셸은 10000줄까지 갖고 있어요.
-
-**Claude가 켜진 칸**은 `Ctrl+B` 없이 `fn+↑`를 누르면 지난 대화가 올라가요. Claude는 화면 전체를 직접 그려서, 지나간 글을 ttyl이 아니라 Claude가 갖고 있거든요. 이때 `Ctrl+B U`로는 지금 보이는 줄만 복사할 수 있어요.
-
-## 마우스
-
-| 하는 일 | 방법 |
-|---|---|
-| 글자 복사 | 드래그했다가 손을 떼면 바로 복사돼요. 두 번 누르면 낱말이나 주소, 세 번 누르면 한 줄 전체예요 |
-| 화면보다 긴 글 복사 | 드래그하는 동안 휠을 굴리거나, 칸 위로 벗어나게 끌어요 |
-| 올려 보기 | 칸 위에서 휠을 굴려요. 끝까지 내리거나 아무 키나 누르면 돌아와요 |
-| 옮겨 가기 | 칸이나 탭을 눌러요 |
-| 크기 바꾸기 | 두 칸 사이의 구분선을 끌어요 |
-
-- 옆 칸의 글자는 섞이지 않고, 여러 줄로 나뉜 긴 주소는 한 줄로 이어져요.
-- **Claude나 vim처럼 마우스를 직접 쓰는 프로그램**의 칸에서는 마우스가 그 프로그램으로 가요. Claude 칸에서 휠을 굴리면 대화가 올라가고, 드래그하면 Claude가 복사해요.
-- 터미널 앱이 원래 하던 드래그를 쓰고 싶으면 iTerm2에서는 ⌥를 누른 채 끌어요. 아예 끄려면 `Ctrl+B M`을 누르세요. 모든 칸을 닫고 다시 켜면 마우스도 다시 켜져 있어요.
-- 검색 화면과 단축키 화면에서는 마우스를 받지 않아서, 터미널 앱에서 하던 대로 드래그해 복사할 수 있어요.
-
-## 기록 검색 화면
-
-`Ctrl+B /`를 누르면 열려요. 글자를 입력하면 명령, 출력, 질문, 답변에서 찾아요. 앱에서는 다 적고 Enter를 눌러야 찾고, 찾은 다음에 Enter를 한 번 더 누르면 고른 기록을 이어서 해요.
-
-| 키 | 하는 일 |
-|---|---|
-| Tab | 전체 → 명령만 → 대화만 → 세션별 순서로 바꿔 보기 |
-| Enter | 고른 기록의 출력이나 답변 읽기. 세션이면 그 안으로 들어가기 |
-| Ctrl+R | 이어서 하기. 대화면 그 폴더의 새 탭에 `claude --resume …`을, 명령이면 지금 칸에 그 명령을 적어 둬요. Enter를 누르면 실행돼요 |
-| Ctrl+Y | 저장된 출력이나 답변 전체를 복사하기 |
-| Ctrl+S | 고른 기록의 앞뒤 보기. 그 칸에서 한 일을 순서대로 보여 줘요 |
-| Ctrl+D | 지우기. 먼저 물어봐요 |
-| Esc | 뒤로 가기. 목록에서 누르면 닫혀요 |
-
-Ctrl+R을 눌렀을 때 그 대화가 다른 칸에 아직 켜져 있으면, 새로 열지 않고 그 칸으로 가요. 지금 칸에서 명령이 실행 중이면 명령도 새 탭에 적어요.
-
-오른쪽 위에는 기록 파일이 차지하는 크기가 나와요. 세션을 구분하기 전에 저장한 옛 기록은 세션별 화면에 나오지 않아요.
-
-목록은 최근 200개까지, 세션 안에서는 2000개까지 보여 줘요. 더 오래된 것은 글자를 입력해서 찾으세요.
-
-## 기록 파일을 열 수 없을 때
-
-파일이 망가졌거나, 읽을 권한이 없거나, 더 새로운 ttyl이 만든 파일이면 **기록하지 않고 켜져요.** 셸과 Claude는 평소처럼 쓸 수 있어요. 아랫줄에는 "기록 안 됨"이라고 나오고, `Ctrl+B /`를 누르면 이유와 해결 방법이 나와요.
-
-쓰는 도중에 저장하지 못하게 되면 아랫줄에 "기록 저장 실패"라고 나오고, `Ctrl+B /`에서 이유를 볼 수 있어요. 다시 저장되면 저절로 사라져요.
-
-ttyl은 문제가 있는 파일을 고치거나 지우지 않아요. 새로 시작하려면 기록 폴더에서 이름이 `history.db`로 시작하는 파일을 모두 다른 곳으로 옮기고, 칸을 모두 닫은 다음 ttyl을 다시 켜세요.
-
-## 시크릿 모드와 기록 지우기
-
-**시크릿 모드**는 앞으로 할 일을 저장하지 않게 해요. 칸마다 따로 켜고, 켠 칸의 아랫줄에는 "시크릿"이라고 나와요. `toggleSecret`이 켜고 꺼요.
-
-- 켜기 전에 시작한 명령은 켜기 전까지의 출력만 저장해요.
-- 켠 동안 시작한 명령이나 질문은, 끝나기 전에 시크릿 모드를 꺼도 저장하지 않아요.
-- ttyl의 기록만 막아요. Claude Code와 zsh가 따로 남기는 기록은 그대로예요.
-
-**지우기**는 이미 저장한 것을 없애요. 검색 화면에서 Ctrl+D를 누르면 하나만 지울지, 그 칸에서 한 일을 모두 지울지 물어봐요. `history`의 `Delete`와 `DeleteSession`이 지워요.
-
-SQLite는 보통 지운 글자를 파일 안에 그대로 남겨 두고 "빈자리"라고만 적어요. ttyl은 그 자리를 0으로 덮어써서, 파일을 뒤져도 나오지 않게 해요. 옛 기록이면 사본(`history-v0.db`)에서도 지워요.
-
-## 새 기능은 어디에 넣나
-
-| 하고 싶은 일 | 볼 곳 |
-|---|---|
-| 단축키 더하기 | `server/app.go`의 `command` |
-| 탭과 칸을 만들고 없애기 | `server/tab.go`의 `openTab`, `addPane`, `remove`, `server/app.go`의 `closePane` |
-| 칸의 배치 바꾸기 | `server/tab.go`의 `places`, `layout`, 그리기는 `server/app.go`의 `frame` |
-| 칸의 크기 조절 바꾸기 | `server/tab.go`의 `enlarge`, `equalize`, 키는 `server/app.go`의 `resizeKey` |
-| 탭 줄과 Claude 표시 바꾸기 | `server/tab.go`의 `tabLine`, `name`, 사용자가 지은 이름과 색은 `dress`, 표시를 붙이는 곳은 `server/app.go`의 `hearClaude`, 대답하면 바꾸는 곳은 `server/tab.go`의 `answer`, 앱의 탭은 `frontend/app.js`의 `tabButton` |
-| 안내 줄의 글자 바꾸기 | `server/app.go`의 `label`, `commandGuide`, `resizeGuide`, `scrollHelp` |
-| 올려 보기 바꾸기 | `pane/scroll.go`. 키는 `server/app.go`의 `scrollKey`, 복사는 `copyText` |
-| 마우스 바꾸기 | `server/mouse.go`. 누르면 `push`, 끌면 `drag`, 휠은 `roll`. 고른 글자를 정하는 곳은 `pane/scroll.go`의 `selected` |
-| 되살리는 내용 바꾸기 | `server/layout.go`의 `savedLayout`, `saveLayout`, `restore` |
-| 검색에서 이어 하기 바꾸기 | `server/app.go`의 `doAgain`. 셸이 준비됐을 때 적는 일은 `pane/pane.go`의 `Prepare`, `Prepared` |
-| 맥 앱의 단축키와 메뉴 바꾸기 | `desktop/main.go`의 `menu`. 서버에 바로 시키지 않는 일은 `frontend/app.js`의 `commands`. 단축키 안내는 `frontend/index.html`의 `guide`, 윈도우의 단축키는 `frontend/keys.js` |
-| 맥 앱에 새로운 일 시키기 | `message/desktop.go`의 `Action`, `server/desktop.go`의 `do` |
-| 맥 앱의 모습 바꾸기 | `desktop/frontend/style.css`, 터미널의 색은 `look.js` |
-| 단축키 화면 바꾸기 | `server/help.go`의 `shortcuts`. 단축키를 더하면 여기에도 적어요 |
-| 검색 화면 바꾸기 | `server/search.go`. 찾는 방법은 `history/history.go`의 `Find`, `Sessions` |
-| Claude에게서 받는 소식 바꾸기 | `claude/claude.go`의 `Install`, `parse`, `server/app.go`의 `hearClaude`, `saveClaude` |
-| 저장하지 않을 때를 바꾸기 | `pane/pane.go`의 `SetPrivate`, `pane/record.go`의 `mark`, `server/app.go`의 `saveClaude` |
-| 저장하는 내용 바꾸기 | `history/history.go`, 표의 구조는 `history/schema.go` |
-| 화면 담당과 서버가 새로운 것을 주고받기 | `message/message.go`의 `Request`, `Reply` |
-
-## 코드를 고친 뒤에는
-
-서버는 **처음 실행했을 때의 코드**로 계속 돌아요. 고친 코드를 보려면 칸을 모두 닫아 서버를 끝낸 다음 다시 실행하세요.
-
-실행하기 전에 테스트로 먼저 확인할 수도 있어요. `FAIL`이 없으면 괜찮은 거예요. `no test files`는 그 폴더에 아직 테스트가 없다는 뜻이에요.
-
-```bash
-cd ~/Desktop/exGo && go test ./...
-```
-
-맥 앱의 한글 입력과 단축키 안내는 Node.js로 따로 확인해요.
-
-```bash
-cd ~/Desktop/exGo && node --test desktop/*.test.mjs
-```
-
-`go run .` 대신 `go build`를 하면 `ttyl`라는 실행 파일이 생겨요. 이 파일은 git에 올라가지 않게 해 뒀어요(`.gitignore`).
-
-## level4와 달라진 점
-
-**칸을 더 만들고, 단축키로 닫고, 크기를 바꿀 수 있어요.** level4는 칸 두 개로 시작하고, `exit`로만 닫고, 너비가 늘 똑같아요.
-
-**Ctrl+B를 누르면 다음에 누를 키를 알려 줘요.** level4는 아무 표시 없이 다음 키를 기다려요.
-
-**다른 폴더에서 쓰는 이름은 대문자로 시작해요.** Go의 규칙이에요. 앞에 폴더 이름이 붙으니까 이름은 짧아졌어요. 자세한 내용은 [level0의 10장](level0/10_packages/README.md)에 있어요.
-
-| level4 | 여기 |
-|---|---|
-| `runClient`, `runServer` | `client.Run`, `server.Run` |
-| `newPane` | `pane.New` |
-| `openHistory`, `command` | `history.Open`, `history.Command` |
-| `request`, `reply`, `link` | `message.Request`, `message.Reply`, `message.Link` |
-
-**셸과 주고받는 일은 `pane`이 맡아요.** level4의 `app`은 칸에 들어 있는 가짜 터미널을 직접 읽고 썼어요. 여기서는 `pane`의 `Read`, `Write`, `Update`를 불러요.
-
-**파일을 두는 곳이 달라요.** 기록과 접속 통로는 `~/Library/Application Support/ttyl/`에 있어요. level4 서버가 뒤에서 돌고 있어도 서로 만나지 않고, 기록도 따로 쌓여요. 이름이 exGo였을 때의 폴더(`exgo`)는 처음 켤 때 `DataDir`이 이 이름으로 옮겨요.
-
-## 원리가 궁금하면
-
-| 궁금한 것 | 설명서 |
-|---|---|
-| Go 문법 | [level0](level0/README.md) |
-| 셸과 가짜 터미널 | [level1](level1/README.md) |
-| 화면 표, 칸을 합쳐 그리기 | [level2](level2/README.md) |
-| 명령 기록과 검색 | [level3](level3/README.md) |
-| 화면 담당과 서버 | [level4](level4/README.md) |
-
-
-add to
-- 메모장 기능 
+[MIT](LICENSE)

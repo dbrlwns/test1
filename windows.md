@@ -13,7 +13,7 @@
 C 컴파일러는 없어도 돼요.
 
 ```powershell
-git clone https://github.com/dbrlwns/test1.git exGo
+git clone https://github.com/dbrlwns/ttyl.git
 ```
 
 ## 1. 가짜 터미널부터 확인하기
