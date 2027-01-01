@@ -47,6 +47,22 @@ if (!windows) {
   });
 }
 
+// 나눔고딕코딩 같은 글꼴은 ⇣나 … 같은 기호를 한글처럼 두 칸 너비로 그린다. 터미널은 한 칸으로 세어서 옆 글자와 겹친다.
+// 그런 글자는 고른 글꼴(맨 앞의 것) 대신 그다음 글꼴로 그린다. 프롬프트의 아이콘은 원래 한 칸보다 넓게 그리는 것이라 그대로 둔다.
+if (graphics) {
+  let widths; // 글자가 몇 칸인지 아는 표. xterm.js가 쓰는 것과 같다
+  new Unicode11Addon().activate({ unicode: { register: (table) => { widths = table; } } });
+  const { fillText } = CanvasRenderingContext2D.prototype;
+  CanvasRenderingContext2D.prototype.fillText = function (text, ...rest) {
+    const { font } = this;
+    const narrow = [...text].length === 1 && text > "\x7f" && !/\p{Co}/u.test(text) && widths.wcwidth(text.codePointAt(0)) === 1;
+    const swap = narrow && this.measureText(text).width > this.measureText("W").width * 1.5;
+    if (swap) this.font = font.replace(/px ("[^"]*"|[^,]*), /, "px ");
+    fillText.call(this, text, ...rest);
+    if (swap) this.font = font;
+  };
+}
+
 const ruler = document.createElement("canvas").getContext("2d"); // 글자의 너비를 재는 데만 쓴다
 
 export class Pane {

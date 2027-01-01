@@ -188,7 +188,7 @@ CGO_ENABLED=0 GOOS=windows go vet ./...
 - 터미널 위에 뜨는 창은 모두 `section[role]`이고 `dialog()`가 맨 앞의 것을 찾는다. 새로 만들면 `commands.close`(⌘W)에도 더한다. Esc로 닫을 때는 `preventDefault`를 해야 한다. 안 하면 Esc가 셸로도 들어가 다음 글자를 삼킨다.
 - 설정 가운데 보이는 것(글꼴, 커서, 여백)은 앱이 `localStorage`에, 탭의 이름과 색은 서버가 `layout.json`에 둔다. `tab.name`은 저절로 정한 이름이고 보여 줄 때는 `label`을 쓴다. 탭의 색을 더하면 `tab.go`의 `tabColors`, `style.css`, `index.html`을 함께 고친다.
 - 칸에 놓은 파일은 Wails가 `data-file-drop-target`에 적힌 칸과 함께 알려 준다(`bridge.drop`). `drop.js`가 경로를 셸에 맞게 적고 xterm.js의 `paste`로 넣는다. `paste`는 글 안의 `\x1b[201~`를 거르지 않으므로, 제어 문자가 든 이름은 반드시 뺀다.
-- 글꼴 목록은 설정 창을 열 때 `fonts`로 물으면 `fontFamilies`(`fonts_darwin.go`, `fonts_windows.go`)가 답한다. 너비가 일정한 것을 고르는 일은 `settings.js`가 한다. 프롬프트의 아이콘은 `look.js`가 기본 글꼴 뒤에 둔 Nerd Font에서 찾는다. 그보다 앞에 두면 기본 글꼴이 Nerd Font로 바뀐다.
+- 글꼴 목록은 설정 창을 열 때 `fonts`로 물으면 `fontFamilies`(`fonts_darwin.go`, `fonts_windows.go`)가 답한다. 너비가 일정한 것을 고르는 일은 `settings.js`가 한다. 프롬프트의 아이콘은 `look.js`가 기본 글꼴 뒤에 둔 Nerd Font에서 찾는다. 그보다 앞에 두면 기본 글꼴이 Nerd Font로 바뀐다. 나눔고딕코딩처럼 `⇣`, `…` 같은 한 칸짜리 기호를 두 칸 너비로 그리는 글꼴이 있어서, `terminal.js`가 `fillText`를 감싸 그런 글자만 다음 글꼴로 그린다.
 - 글자 크기는 탭 줄(`tabSize`, 설정에서만 바꾼다)과 나머지(`fontSize`, 단축키로도 바꾼다) 둘이다. `look.js`의 `dress`가 `--scale`을 정하고 `style.css`가 터미널이 아닌 곳을 그만큼 키운다. 새로 뜨는 창은 `.card`나 `.sheet`를 쓰면 따라간다. `zoom` 안에서는 `vw`, `vh`를 쓰지 않는다. WebKit과 크롬이 다르게 계산한다. `--scale`은 창의 너비를 640으로 나눈 값을 넘지 않아서, 좁은 창은 그냥 `@media (max-width: 640px)`로 맞추면 된다.
 - Finder에서 켜면 `TERM`, `LANG`이 없고 `PATH`도 짧다. 터미널에서 `open`으로 켜면 `TERM`은 있지만 폴더가 `/`라서, 이것도 같게 다룬다. `likeTerminal`이 `LANG`을 정하고 `message.LoginKey`를 켜서, 셸이 로그인 셸로 뜬다. 터미널 판에서는 로그인 셸로 띄우지 않는다.
 - 앱을 자동으로 확인할 때 뒤에서 보내는 클릭과 키는 진짜와 다르다. 제목 줄이 클릭을 가로채는 버그는 뒤에서 누르면 보이지 않았고, 한글은 뒤에서 치면 낱자로 끊긴다. 진짜 마우스와 입력기로 확인한다. `HOME`은 `open --env HOME=…`으로 바꾼다.
