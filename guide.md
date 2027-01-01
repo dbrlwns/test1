@@ -35,7 +35,9 @@ Ctrl+B를 누르면 맨 아랫줄에 다음에 누를 수 있는 키가 나와�
 
 아랫줄이 바뀌지 않으면 Ctrl+B가 이 프로그램에 도착하지 않은 거예요. herdr나 tmux 안에서 실행하면 그 프로그램이 Ctrl+B를 먼저 가져가니, 새 터미널 창에서 바로 실행하세요.
 
-[level4](level4/README.md)에서 시작해서 새 기능을 하나씩 더해 가요. `level0`~`level4`는 공부용이라 그대로 두고, 이 프로그램과 코드를 나눠 쓰지 않아요. 기능마다 왜 그렇게 만들었고 어디에서 실패했는지는 [history.md](history.md)에, 앞으로 무엇을 만들지는 [spec.md](spec.md)에 적어 둬요.
+맥에서 기록은 `~/Library/Application Support/ttyl/`에 있어요. 이름이 exGo였을 때의 폴더(`exgo`)는 처음 켤 때 이 이름으로 옮겨요.
+
+기능마다 왜 그렇게 만들었고 어디에서 실패했는지는 [history.md](history.md)에, 앞으로 무엇을 만들지는 [spec.md](spec.md)에 적어 둬요.
 
 ## 폴더 구조
 
@@ -423,32 +425,3 @@ node --test desktop/*.test.mjs
 ```
 
 `go run .` 대신 `go build`를 하면 `ttyl`라는 실행 파일이 생겨요. 이 파일은 git에 올라가지 않게 해 뒀어요(`.gitignore`).
-
-## level4와 달라진 점
-
-**칸을 더 만들고, 단축키로 닫고, 크기를 바꿀 수 있어요.** level4는 칸 두 개로 시작하고, `exit`로만 닫고, 너비가 늘 똑같아요.
-
-**Ctrl+B를 누르면 다음에 누를 키를 알려 줘요.** level4는 아무 표시 없이 다음 키를 기다려요.
-
-**다른 폴더에서 쓰는 이름은 대문자로 시작해요.** Go의 규칙이에요. 앞에 폴더 이름이 붙으니까 이름은 짧아졌어요. 자세한 내용은 [level0의 10장](level0/10_packages/README.md)에 있어요.
-
-| level4 | 여기 |
-|---|---|
-| `runClient`, `runServer` | `client.Run`, `server.Run` |
-| `newPane` | `pane.New` |
-| `openHistory`, `command` | `history.Open`, `history.Command` |
-| `request`, `reply`, `link` | `message.Request`, `message.Reply`, `message.Link` |
-
-**셸과 주고받는 일은 `pane`이 맡아요.** level4의 `app`은 칸에 들어 있는 가짜 터미널을 직접 읽고 썼어요. 여기서는 `pane`의 `Read`, `Write`, `Update`를 불러요.
-
-**파일을 두는 곳이 달라요.** 기록과 접속 통로는 `~/Library/Application Support/ttyl/`에 있어요. level4 서버가 뒤에서 돌고 있어도 서로 만나지 않고, 기록도 따로 쌓여요. 이름이 exGo였을 때의 폴더(`exgo`)는 처음 켤 때 `DataDir`이 이 이름으로 옮겨요.
-
-## 원리가 궁금하면
-
-| 궁금한 것 | 설명서 |
-|---|---|
-| Go 문법 | [level0](level0/README.md) |
-| 셸과 가짜 터미널 | [level1](level1/README.md) |
-| 화면 표, 칸을 합쳐 그리기 | [level2](level2/README.md) |
-| 명령 기록과 검색 | [level3](level3/README.md) |
-| 화면 담당과 서버 | [level4](level4/README.md) |

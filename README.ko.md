@@ -2,7 +2,7 @@
 
 [English](README.md) | **한국어**
 
-창을 닫아도 작업이 계속되는 맥과 윈도우용 터미널이에요.
+[Claude Code](https://claude.com/claude-code)를 쓰는 환경에 최적화한 맥과 윈도우용 터미널이에요. 창을 닫아도 작업이 계속돼요.
 
 - **닫았다가 다시 열어도 그대로예요.** 셸과 Claude Code가 뒤에서 계속 돌아요.
 - **탭과 칸을 나눠 써요.** 탭은 9개까지, 탭마다 칸은 2개까지 열 수 있어요.
@@ -46,6 +46,10 @@ powershell -ExecutionPolicy Bypass -File desktop\build.ps1
 맥에서는 쓰던 터미널 안에서 `go run .`으로도 켤 수 있어요. 이때는 `Ctrl+B`를 누른 뒤 `?`를 누르면 단축키가 나와요.
 
 코드의 구조와 자세한 설명은 [guide.md](guide.md)에 있어요.
+
+## 만든 방법
+
+TTYL은 Go로 만들었어요. 저는 설계와 명세만 하고, 코드는 모두 Claude Code가 썼어요. 앱의 창에는 [Wails](https://wails.io/)와 [xterm.js](https://xtermjs.org/)를 써요.
 
 ## 라이선스
 

@@ -2,7 +2,7 @@
 
 **English** | [한국어](README.ko.md)
 
-A terminal for macOS and Windows that keeps your work running after you close the window.
+A terminal for macOS and Windows, optimized for working with [Claude Code](https://claude.com/claude-code). Your work keeps running after you close the window.
 
 - **Close it, come back later.** Your shells and Claude Code sessions keep running in the background.
 - **Tabs and split panes.** Up to 9 tabs, with two panes each.
@@ -44,6 +44,10 @@ powershell -ExecutionPolicy Bypass -File desktop\build.ps1
 Press `⌘/` on macOS or `Ctrl+Shift+/` on Windows to see all shortcuts.
 
 On macOS you can also run it inside your terminal with `go run .`, then press `Ctrl+B` and `?` for shortcuts.
+
+## How it was made
+
+TTYL is written in Go. I did only the design and the spec, and Claude Code wrote all the code. The app window uses [Wails](https://wails.io/) and [xterm.js](https://xtermjs.org/).
 
 ## License
 
