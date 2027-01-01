@@ -196,11 +196,13 @@ func TestNewPaneFollowsFolder(t *testing.T) {
 func TestClaudeAlerts(t *testing.T) {
 	a := startZsh(t)
 	hidden, other := a.active.panes[0], a.active.panes[1]
-	a.send([]byte("X=1 sleep 100\r")) // claude가 켜져 있는 칸을 흉내 낸다
-	waitFor(t, "명령이 실행돼야 한다", func() bool {
+	for _, p := range []*pane.Pane{hidden, other} { // claude가 켜져 있는 칸을 흉내 낸다. 실행 중이 아니면 셸이 출력할 때 표시가 지워진다
+		p.Write([]byte("X=1 sleep 100\r"))
+	}
+	waitFor(t, "두 칸에서 명령이 실행돼야 한다", func() bool {
 		a.mu.Lock()
 		defer a.mu.Unlock()
-		return hidden.Running()
+		return hidden.Running() && other.Running()
 	})
 	keys := keyboard{app: a}
 	hear := func(p *pane.Pane, event message.Event) {
