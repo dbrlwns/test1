@@ -4,6 +4,9 @@ package message
 
 import (
 	"encoding/gob"
+	"errors"
+	"fmt"
+	"io/fs"
 	"net"
 	"os"
 	"path/filepath"
@@ -15,14 +18,14 @@ import (
 )
 
 // InsideKey는 칸 안의 프로그램이, 자기가 이 프로그램 안에 있다는 걸 알게 해 주는 환경 변수다.
-const InsideKey = "EXGO"
+const InsideKey = "TTYL"
 
 // PaneKey는 칸 안의 프로그램이, 자기가 어느 칸에 있는지 알게 해 주는 환경 변수다. 값은 칸마다 다르다.
-const PaneKey = "EXGO_PANE"
+const PaneKey = "TTYL_PANE"
 
 // LoginKey는 셸을 로그인 셸로 띄우라는 환경 변수다. Finder에서 켠 앱은 터미널에서 켰을 때와 달리 PATH가 거의 비어
 // 있어서, 셸이 사용자의 로그인 설정(.zprofile)부터 읽어야 한다.
-const LoginKey = "EXGO_LOGIN"
+const LoginKey = "TTYL_LOGIN"
 
 // SharedModes는 선택된 칸의 프로그램이 켜면 진짜 터미널에도 켜는 설정이다.
 // 그래야 방향키와 붙여넣기가 그 프로그램이 기대하는 모양으로 들어온다.
@@ -109,8 +112,29 @@ func DataDir() (string, error) {
 	if err != nil {
 		return "", err
 	}
-	dir := filepath.Join(base, "exgo")
+	dir, old := filepath.Join(base, "ttyl"), filepath.Join(base, "exgo")
+	if _, err := os.Stat(dir); errors.Is(err, fs.ErrNotExist) {
+		// 옛 서버가 돌고 있으면 폴더를 옮기지 않고 그 서버에 접속한다. 칸을 모두 닫으면 다음에 켤 때 옮긴다.
+		if conn, err := net.Dial("unix", SocketPath(old)); err == nil {
+			conn.Close()
+			return old, nil
+		}
+		if err := Inherit(old, dir); err != nil { // 그냥 새로 시작하면 옛 기록을 다시는 찾지 않는다
+			return "", fmt.Errorf("기록 폴더의 이름을 바꾸지 못했어요. 잠시 뒤에 다시 켜 주세요: %w", err)
+		}
+	}
 	return dir, os.MkdirAll(dir, 0o700)
+}
+
+// Inherit은 이 프로그램의 이름이 exGo였을 때 쓰던 폴더 old를 now로 옮긴다. now가 이미 있거나 old가 없으면 아무것도 하지 않는다.
+func Inherit(old, now string) error {
+	if _, err := os.Stat(now); !errors.Is(err, fs.ErrNotExist) {
+		return err
+	}
+	if err := os.Rename(old, now); !errors.Is(err, fs.ErrNotExist) {
+		return err
+	}
+	return nil
 }
 
 // 소켓은 나만 열 수 있는 폴더(DataDir) 안에 있어서, 다른 사용자는 서버에 접속할 수 없다.

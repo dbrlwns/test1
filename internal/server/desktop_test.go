@@ -9,8 +9,8 @@ import (
 
 	"charm.land/cvt"
 
-	"exgo/internal/history"
-	"exgo/internal/message"
+	"ttyl/internal/history"
+	"ttyl/internal/message"
 )
 
 // desktop은 데스크톱 앱을 흉내 낸다. 칸마다 xterm.js 대신 화면 표를 둔다.
@@ -27,7 +27,7 @@ type desktop struct {
 
 func startServe(t *testing.T, a *app) (path string) {
 	t.Helper()
-	dir, err := os.MkdirTemp("/tmp", "exgo")
+	dir, err := os.MkdirTemp("/tmp", "ttyl")
 	if err != nil {
 		t.Fatal(err)
 	}

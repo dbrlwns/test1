@@ -11,7 +11,7 @@ import (
 	"strings"
 	"time"
 
-	"exgo/internal/message"
+	"ttyl/internal/message"
 )
 
 // Connect는 서버에 접속한다. 돌고 있는 서버가 없으면 새로 띄운다.

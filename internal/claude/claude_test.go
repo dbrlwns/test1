@@ -9,7 +9,7 @@ import (
 	"strings"
 	"testing"
 
-	"exgo/internal/message"
+	"ttyl/internal/message"
 )
 
 // Install이 놓는 훅은 지금 실행 파일의 사본이다. 테스트에서는 이 테스트 파일이 훅으로 불린다.

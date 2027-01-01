@@ -14,7 +14,7 @@ import (
 	"github.com/charmbracelet/x/ansi"
 	"golang.org/x/term"
 
-	"exgo/internal/message"
+	"ttyl/internal/message"
 )
 
 // Run은 서버에 접속해서, 창을 닫거나 서버가 끝날 때까지 화면을 보여 준다.

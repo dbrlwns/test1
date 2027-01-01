@@ -8,9 +8,9 @@ import (
 
 	"github.com/charmbracelet/x/ansi"
 
-	"exgo/internal/history"
-	"exgo/internal/message"
-	"exgo/internal/pane"
+	"ttyl/internal/history"
+	"ttyl/internal/message"
+	"ttyl/internal/pane"
 )
 
 // 데스크톱 앱은 칸마다 터미널 화면(xterm.js)을 따로 갖고 있다. 그래서 여기서는 칸들을 한 화면으로 합치지 않고,

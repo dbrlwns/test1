@@ -16,12 +16,12 @@ const driver = "sqlite"
 const wipe = "_pragma=secure_delete(1)"
 
 // 이 라이브러리의 LIKE는 한 글자씩 봐서 느리다. Go로 견주면 기록 235MB에서 0.92초 걸리던 것이 0.61초가 된다.
-func contains(column string) string { return "exgo_contains(" + column + ", ?2)" }
+func contains(column string) string { return "ttyl_contains(" + column + ", ?2)" }
 
 func wanted(word string) string { return Clean(word) }
 
 func init() {
-	sqlite.MustRegisterDeterministicScalarFunction("exgo_contains", 2, func(_ *sqlite.FunctionContext, values []sqldriver.Value) (sqldriver.Value, error) {
+	sqlite.MustRegisterDeterministicScalarFunction("ttyl_contains", 2, func(_ *sqlite.FunctionContext, values []sqldriver.Value) (sqldriver.Value, error) {
 		text, _ := values[0].(string)
 		word, _ := values[1].(string)
 		return containsFold(text, word), nil

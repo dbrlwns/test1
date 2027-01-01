@@ -17,9 +17,9 @@ import (
 	"fmt"
 	"os"
 
-	"exgo/internal/claude"
-	"exgo/internal/client"
-	"exgo/internal/server"
+	"ttyl/internal/claude"
+	"ttyl/internal/client"
+	"ttyl/internal/server"
 )
 
 func main() {

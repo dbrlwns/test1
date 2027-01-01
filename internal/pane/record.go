@@ -14,7 +14,7 @@ import (
 
 	"charm.land/cvt"
 
-	"exgo/internal/history"
+	"ttyl/internal/history"
 )
 
 // 명령 하나에서 저장하는 출력은 마지막 2000줄 남짓이다. 더 늘리면 칸마다 메모리를 많이 쓴다.
@@ -76,9 +76,9 @@ func newRecorder(screen *cvt.Emulator, watching bool) *recorder {
 
 // env는 zsh가 표시 스크립트를 먼저 읽게 하는 환경 변수다.
 func (r *recorder) env(hooks Hooks) []string {
-	env := []string{"ZDOTDIR=" + hooks.Zsh, "EXGO_SECRET=" + r.secret, "EXGO_CLAUDE=" + hooks.Claude}
+	env := []string{"ZDOTDIR=" + hooks.Zsh, "TTYL_SECRET=" + r.secret, "TTYL_CLAUDE=" + hooks.Claude}
 	if original, ok := os.LookupEnv("ZDOTDIR"); ok {
-		env = append(env, "EXGO_ZDOTDIR="+original)
+		env = append(env, "TTYL_ZDOTDIR="+original)
 	}
 	return env
 }

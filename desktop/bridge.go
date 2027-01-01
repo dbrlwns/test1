@@ -11,8 +11,8 @@ import (
 	"github.com/wailsapp/wails/v3/pkg/application"
 	"github.com/wailsapp/wails/v3/pkg/services/notifications"
 
-	"exgo/internal/client"
-	"exgo/internal/message"
+	"ttyl/internal/client"
+	"ttyl/internal/message"
 )
 
 const (
@@ -21,7 +21,7 @@ const (
 	answerTimeout = 5 * time.Second
 )
 
-const oldServer = "뒤에서 돌고 있는 exGo가 옛 버전이라 이 앱과 이어지지 않아요. 터미널에서 exGo를 켜서 모든 칸을 닫은 다음 다시 접속하세요."
+const oldServer = "뒤에서 돌고 있는 ttyl이 옛 버전이라 이 앱과 이어지지 않아요. 터미널에서 ttyl을 켜서 모든 칸을 닫은 다음 다시 접속하세요."
 
 // bridge는 서버와 화면 사이에서 소식을 전한다. 내용은 거의 들여다보지 않는다.
 type bridge struct {
@@ -151,7 +151,7 @@ func (b *bridge) tell(kind string, content any) {
 		fmt.Fprintln(os.Stderr, "화면에 보낼 것을 만들지 못했어요:", err)
 		return
 	}
-	b.window.ExecJS(fmt.Sprintf("window.exgo.receive(%q, %s)", kind, text))
+	b.window.ExecJS(fmt.Sprintf("window.ttyl.receive(%q, %s)", kind, text))
 }
 
 // notify는 앱을 보고 있지 않을 때 Claude의 소식을 컴퓨터의 알림으로 보여 준다.

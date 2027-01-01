@@ -1,4 +1,4 @@
-// exGo의 데스크톱 앱(맥, 윈도우). 서버(internal/server)는 터미널 판과 똑같은 것을 쓰고, 화면만 창으로 보여 준다.
+// ttyl의 데스크톱 앱(맥, 윈도우). 서버(internal/server)는 터미널 판과 똑같은 것을 쓰고, 화면만 창으로 보여 준다.
 //
 //	main.go    창과 메뉴를 만든다
 //	bridge.go  서버와 화면(frontend) 사이에서 소식을 전한다
@@ -10,15 +10,16 @@ import (
 	"fmt"
 	"io/fs"
 	"os"
+	"path/filepath"
 	"runtime"
 	"strings"
 
 	"github.com/wailsapp/wails/v3/pkg/application"
 	"github.com/wailsapp/wails/v3/pkg/services/notifications"
 
-	"exgo/internal/claude"
-	"exgo/internal/message"
-	"exgo/internal/server"
+	"ttyl/internal/claude"
+	"ttyl/internal/message"
+	"ttyl/internal/server"
 )
 
 //go:embed frontend
@@ -56,9 +57,10 @@ func run() error {
 		return err
 	}
 
+	inheritLook()
 	b := &bridge{dir: dir}
 	options := application.Options{
-		Name:              "exGo",
+		Name:              "ttyl",
 		Description:       "AI 에이전트를 켜 두고 쓰는 터미널",
 		Assets:            application.AssetOptions{Handler: application.BundledAssetFileServer(frontend)},
 		Mac:               application.MacOptions{ApplicationShouldTerminateAfterLastWindowClosed: true},
@@ -75,7 +77,7 @@ func run() error {
 		b.app.Menu.Set(b.menu())
 	}
 	b.window = b.app.Window.NewWithOptions(application.WebviewWindowOptions{
-		Title:            "exGo",
+		Title:            "ttyl",
 		Width:            1100,
 		Height:           720,
 		MinWidth:         480,
@@ -86,6 +88,19 @@ func run() error {
 		Mac: application.MacWindow{TitleBar: application.MacTitleBarHidden},
 	})
 	return b.app.Run()
+}
+
+// inheritLook은 이름이 exGo였을 때 고른 글꼴과 색을 이어 쓴다. 웹 화면은 이것을 앱의 이름을 딴 폴더에 둔다.
+func inheritLook() {
+	var old, now string
+	if runtime.GOOS == "windows" {
+		old, now = filepath.Join(os.Getenv("AppData"), "exGo.exe"), filepath.Join(os.Getenv("AppData"), "ttyl.exe")
+	} else if home, err := os.UserHomeDir(); err == nil {
+		old, now = filepath.Join(home, "Library/WebKit/dev.exgo.desktop"), filepath.Join(home, "Library/WebKit/dev.ttyl.desktop")
+	}
+	if err := message.Inherit(old, now); err != nil {
+		fmt.Fprintln(os.Stderr, "글꼴과 색 설정을 옮기지 못했어요:", err) // 기본 모습으로 켠다
+	}
 }
 
 // likeTerminal은 Finder나 윈도우 탐색기에서 켰을 때 터미널에서 켠 것과 비슷하게 맞춘다. 서버와 셸이 이 환경을 물려받는다.
@@ -140,8 +155,8 @@ func (b *bridge) menu() *application.Menu {
 	add(menu.AddSubmenu("도움말"), "단축키", "Cmd+/", "guide")
 
 	for role, label := range map[application.Role]string{ // Wails가 만든 항목은 이름이 영어다
-		application.About: "exGo에 대하여", application.Hide: "exGo 가리기", application.HideOthers: "다른 앱 가리기",
-		application.UnHide: "모두 보기", application.Quit: "exGo 창 닫기", application.Undo: "실행 취소", application.Redo: "다시 실행",
+		application.About: "ttyl에 대하여", application.Hide: "ttyl 가리기", application.HideOthers: "다른 앱 가리기",
+		application.UnHide: "모두 보기", application.Quit: "ttyl 창 닫기", application.Undo: "실행 취소", application.Redo: "다시 실행",
 		application.Cut: "오려두기", application.Copy: "복사", application.Paste: "붙여넣기", application.SelectAll: "모두 선택",
 		application.Minimise: "최소화", application.Zoom: "확대/축소", application.ToggleFullscreen: "전체 화면",
 	} {

@@ -12,7 +12,7 @@ import (
 
 	"github.com/charmbracelet/x/ansi"
 
-	"exgo/internal/pane"
+	"ttyl/internal/pane"
 )
 
 const (

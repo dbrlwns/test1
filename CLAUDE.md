@@ -2,7 +2,7 @@
 
 This file provides guidance to Claude Code (claude.ai/code) when working with code in this repository.
 
-Go를 배우며 만드는 다중 터미널이다. 루트의 `main.go`와 `internal/`이 메인 프로젝트(모듈 `exgo`)이고, 새 기능은 여기에 넣는다. `level0`~`level4`는 공부용이라 그대로 두고, 메인 프로젝트와 코드를 공유하지 않는다.
+Go를 배우며 만드는 다중 터미널이다. 루트의 `main.go`와 `internal/`이 메인 프로젝트(모듈 `ttyl`)이고, 새 기능은 여기에 넣는다. 이름은 2027-01-01에 exGo에서 ttyl로 바꿨고, 사용자의 폴더와 GitHub 저장소는 옛 이름 그대로다. `level0`~`level4`는 공부용이라 그대로 두고, 메인 프로젝트와 코드를 공유하지 않는다.
 
 | 폴더 | 내용 |
 |---|---|
@@ -46,7 +46,7 @@ cd level0 && go test -race ./...
 cd level0 && go test -run 'TestSplit/세_칸' ./16_testing
 ```
 
-맥 앱은 `./desktop/build.sh`가 `desktop/build/exGo.app`으로 묶는다. Wails CLI와 Xcode는 필요 없다. 한글 입력과 단축키 안내의 테스트는 따로 있다.
+맥 앱은 `./desktop/build.sh`가 `desktop/build/ttyl.app`으로 묶는다. Wails CLI와 Xcode는 필요 없다. 한글 입력과 단축키 안내의 테스트는 따로 있다.
 
 ```bash
 node --test desktop/*.test.mjs
@@ -63,7 +63,8 @@ CGO_ENABLED=0 GOOS=windows go vet ./...
 ### 직접 실행해 확인할 때 (메인 프로젝트, level1~4)
 
 - 표준 입력이 터미널이 아니면 바로 끝난다. 자동으로 확인하려면 PTY 안에서 띄워야 한다.
-- 메인 프로젝트는 `~/Library/Application Support/exgo/`를, `level3`과 `level4`는 `~/Library/Application Support/multiterm/`을 쓴다. 시험할 때는 `HOME`을 임시 폴더로 바꿔 사용자의 기록과 서버를 건드리지 않게 한다. 소켓 경로는 macOS에서 103바이트를 넘을 수 없으니 임시 폴더 경로를 짧게 잡는다.
+- 메인 프로젝트는 `~/Library/Application Support/ttyl/`을, `level3`과 `level4`는 `~/Library/Application Support/multiterm/`을 쓴다. 시험할 때는 `HOME`을 임시 폴더로 바꿔 사용자의 기록과 서버를 건드리지 않게 한다. 소켓 경로는 macOS에서 103바이트를 넘을 수 없으니 임시 폴더 경로를 짧게 잡는다.
+- 맥 앱의 웹 화면 저장소(`~/Library/WebKit/dev.ttyl.desktop`)는 임시 `HOME`을 무시하고 사용자의 것을 쓴다. 앱을 시험할 때는 사본의 `Info.plist`에서 `CFBundleIdentifier`를 바꾸고 다시 서명해서 켠다.
 - 메인 프로젝트와 `level4`의 서버는 창을 닫아도 **옛 코드로 계속 돈다.** 고친 코드를 보려면 모든 칸을 `exit`로 닫고 다시 실행한다. 서버의 오류는 기록 폴더의 `server.log`에 남는다.
 
 ## 고칠 때
@@ -144,6 +145,7 @@ CGO_ENABLED=0 GOOS=windows go vet ./...
 
 메인 프로젝트에만 있는 것:
 
+- 이름이 exGo였을 때의 기록 폴더(`exgo`)는 `message.DataDir`이 `ttyl`로 옮긴다. 옛 서버가 돌고 있으면 옮기지 않고 그 서버에 접속한다. 앱의 글꼴과 색은 `desktop/main.go`의 `inheritLook`이 옮긴다.
 - 배치는 `layout.json`에 적는다(`layout.go`). `serve`가 바뀐 지 2초 뒤에 적고, 모든 칸이 닫히면 지운다. 신호를 받고 끝날 때는 새로 적지 않고 남긴다. 컴퓨터를 끌 때 Claude가 먼저 꺼져서 대화 번호가 빠질 수 있기 때문이다. 시크릿 모드인 칸의 폴더와 대화는 적지 않는다.
 - 칸의 대화 번호(`Pane.Conversation`)는 Claude를 켠 명령이 실행 중일 때만 있다. 되살린 뒤 아직 잇지 않은 번호는 `Pane.Offered`에 따로 둔다. 이것이 없으면 두 번 연달아 꺼졌을 때 대화를 잃는다.
 - 대화를 이을 폴더는 `DirectoryOf`가 첫 질문에서 찾는다. Claude는 다른 폴더에서도 대화를 이어 주지만(2.1.358의 `-p`로 확인), 그러면 엉뚱한 폴더에서 일하게 된다. 대화 도중에 폴더를 옮길 수 있어서 마지막 질문의 폴더는 쓰지 않는다.
@@ -152,7 +154,7 @@ CGO_ENABLED=0 GOOS=windows go vet ./...
 - `exit_code`가 NULL이면 끝을 보지 못한 명령이다. `ended_at`까지 NULL이면 실행 중이고, 있으면 중단된 것이다. 옛 기록은 끝났어도 `ended_at`이 NULL이다.
 - Claude와 나눈 대화는 Claude Code의 훅(`UserPromptSubmit`, `Stop`)으로 받는다. Claude가 별도 화면을 써서 화면 표에서는 꺼낼 수 없다. `hooks.zsh`의 `claude` 함수가 `--settings`로 훅을 더한다. `--settings`는 마지막 것만 적용되므로, 사용자가 직접 넘기면 더하지 않는다.
 - 훅 `SessionStart`는 `--resume`으로 켰을 때만 받고, 대화 번호를 알아 두는 데만 쓴다. 훅 `PermissionRequest`, `StopFailure`, `Interrupt`는 저장하지 않고 칸의 표시(`setAlert`)만 바꾼다. 사용자가 허락했는지는 알려 주는 훅이 없어서, 그 칸에 Enter나 번호를 입력하면 다시 "작업 중"으로 본다(`answer`). 방향키, 마우스 움직임, 창을 눌렀다는 신호도 입력으로 들어오므로 대답으로 치지 않는다.
-- 훅은 실행 파일의 사본(`exgo-hook`)을 부른다. `go run`의 파일은 사라질 수 있고, 서버와 같은 코드여야 하기 때문이다. 훅은 아무것도 출력하지 않고 늘 성공으로 끝나야 한다. `UserPromptSubmit`의 출력은 Claude의 대화에 들어가고, 실패하면 질문이 막힐 수 있다.
+- 훅은 실행 파일의 사본(`ttyl-hook`)을 부른다. `go run`의 파일은 사라질 수 있고, 서버와 같은 코드여야 하기 때문이다. 훅은 아무것도 출력하지 않고 늘 성공으로 끝나야 한다. `UserPromptSubmit`의 출력은 Claude의 대화에 들어가고, 실패하면 질문이 막힐 수 있다.
 - `internal/server`와 `internal/claude`의 테스트는 `TestMain`이 `hook`을 받아 자기 자신을 훅으로 쓴다. `Install`을 부르는 테스트를 다른 패키지에 만들면 거기에도 `TestMain`이 있어야 한다.
 - 답변을 중단하면 `Interrupt`만 오고 `Stop`은 오지 않는다. `Interrupt`는 표시에만 쓰고 저장하지 않는다. 그래서 `answered_at`이 NULL이면 답하는 중인지 중단됐는지 알 수 없다.
 - 시크릿 모드에서 시작한 명령은 `recorder.hidden`으로 표시해서, 도중에 모드를 꺼도 저장하지 않는다. `Running`은 그대로 알아야 하므로(닫기 전에 묻는다) `running`에는 넣는다.
@@ -163,7 +165,7 @@ CGO_ENABLED=0 GOOS=windows go vet ./...
 - 검색 화면은 `view`(Tab으로 바꾸는 네 화면)와 `session`(세션 하나만 보는 중)으로 상태를 나눈다. 세션에 들어가면 이전 화면을 `outer`에 통째로 두고, Esc를 누르면 되돌린 다음 다시 찾는다. 안에서 지운 기록이 있을 수 있기 때문이다.
 - 안내 줄의 문구를 바꾸면 `TestGuidesFit`과 `TestSearchHelpFits`가 80글자에 들어가는지 확인한다.
 - 화면에 쓴 글자를 확인하는 테스트는 셸 대신 `silent`(`/bin/cat`)로 띄운다. 셸은 아무 때나 프롬프트를 써서 가끔 실패한다.
-- 테스트에서 크기를 쉴 새 없이 바꿀 때는 zsh를 쓴다. macOS의 `/bin/sh`(bash 3.2)는 크기 변경 신호를 처리하다가 가끔 죽는다(신호 처리 중에 malloc을 다시 부르는 bash의 버그. exGo 없이도 160번 중 4번). 1초에 60번 정도로는 400번 시험해도 생기지 않았다.
+- 테스트에서 크기를 쉴 새 없이 바꿀 때는 zsh를 쓴다. macOS의 `/bin/sh`(bash 3.2)는 크기 변경 신호를 처리하다가 가끔 죽는다(신호 처리 중에 malloc을 다시 부르는 bash의 버그. ttyl 없이도 160번 중 4번). 1초에 60번 정도로는 400번 시험해도 생기지 않았다.
 - `CloseLeftovers`는 열린 칸이 없을 때(서버가 켜질 때)만 부른다. 다른 때 부르면 실행 중인 명령까지 중단된 것으로 바뀐다.
 
 ### 맥 앱 (메인 프로젝트)
@@ -195,7 +197,7 @@ CGO_ENABLED=0 GOOS=windows go vet ./...
 - 운영체제마다 다른 코드는 `terminal`, `detached`, `lock` 세 곳뿐이고 `_darwin.go`와 `_windows.go`에 있다. 다른 파일에서 `syscall`의 맥 전용 함수를 부르지 않는다.
 - 터미널 판(`main.go`, `client.go`)은 `!windows`다. `Connect`는 앱도 쓰므로 `connect.go`에 따로 둔다.
 - 명령은 입력한 글과 폴더, 시각만 저장하고 출력과 종료 코드는 저장하지 않는다. 사용자가 정한 것이다(2026-12-31). `Pane.RecordsOutput`과 `search.go`의 `savesOutput`이 거짓이다. 종료 코드가 없어서 끝난 것과 중단된 것을 구분하지 않고 "끝남"으로 보여 준다.
-- SQLite는 `modernc.org/sqlite`(Go로 옮긴 것)로 연다. C 컴파일러가 없어도 되고 `CGO_ENABLED=0`으로 빌드된다. 맥은 `go-sqlite3`다. 다른 것은 `history/driver_*.go`에만 둔다. 이 라이브러리는 모르는 설정 이름을 조용히 무시하므로, 여는 설정을 더하면 정말 켜졌는지 테스트로 확인한다. `LIKE`가 느려서 `exgo_contains`로 견주고, 답이 `LIKE`와 같은지는 `TestContainsLikeSQLite`가 확인한다.
+- SQLite는 `modernc.org/sqlite`(Go로 옮긴 것)로 연다. C 컴파일러가 없어도 되고 `CGO_ENABLED=0`으로 빌드된다. 맥은 `go-sqlite3`다. 다른 것은 `history/driver_*.go`에만 둔다. 이 라이브러리는 모르는 설정 이름을 조용히 무시하므로, 여는 설정을 더하면 정말 켜졌는지 테스트로 확인한다. `LIKE`가 느려서 `ttyl_contains`로 견주고, 답이 `LIKE`와 같은지는 `TestContainsLikeSQLite`가 확인한다.
 - 탭의 Claude 표시는 `hooks.ps1`이 만드는 `claude` 함수가 맡는다. 스크립트 실행이 막힌 컴퓨터에서도 되게 파일이 아니라 `-Command`로 넘긴다. PSReadLine이 없으면 명령이 끝난 것을 알 수 없어서, Claude가 꺼지면 이 함수가 훅을 `SessionEnd`로 불러 알린다. PowerShell 5.1은 훅에 보내는 글 앞에 BOM을 붙인다.
 - `hooks.ps1`은 `PSConsoleHostReadLine`을 감싸서 입력을 기다릴 때(`ready`)와 Enter를 눌렀을 때(`start`) 표시를 보낸다. 이때 `recorder.watching`이 참이다. zsh와 달리 빈칸으로 시작한 명령도 알려 주고, 저장만 하지 않는다(`hidden`).
 - Ctrl+C를 무시하는 상태는 부모 프로그램에서 물려받는다. `launch`가 셸을 띄우기 직전에 푼다. 시험 도구로 앱을 띄우면 이 상태일 때가 많다.

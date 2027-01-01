@@ -23,7 +23,7 @@ import (
 
 	"charm.land/cvt"
 
-	"exgo/internal/message"
+	"ttyl/internal/message"
 )
 
 const (

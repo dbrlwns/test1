@@ -14,9 +14,9 @@ import (
 	"charm.land/cvt"
 	"github.com/charmbracelet/x/ansi"
 
-	"exgo/internal/claude"
-	"exgo/internal/history"
-	"exgo/internal/message"
+	"ttyl/internal/claude"
+	"ttyl/internal/history"
+	"ttyl/internal/message"
 )
 
 // 서버는 자기 실행 파일의 사본을 Claude의 훅으로 쓴다. 테스트에서는 이 테스트 파일이 그 사본이 된다.
@@ -505,7 +505,7 @@ func TestRecordInterrupted(t *testing.T) {
 // 칸에서 claude를 켜면 질문과 답변이 그 칸의 세션으로 저장돼야 한다. 진짜 Claude 대신,
 // 받은 설정 파일 옆의 훅을 부르고 받은 인자를 적어 두는 가짜를 쓴다.
 func TestClaude(t *testing.T) {
-	dir, err := os.MkdirTemp("/tmp", "exgo test") // t.TempDir은 소켓 경로로 쓰기에 너무 길다
+	dir, err := os.MkdirTemp("/tmp", "ttyl test") // t.TempDir은 소켓 경로로 쓰기에 너무 길다
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -516,7 +516,7 @@ func TestClaude(t *testing.T) {
 echo "$*" >> "` + calls + `"
 [ "$1" = --settings ] && [ "$2" != mine ] || exit 0
 dir=$(dirname "$2")
-send() { printf '{"hook_event_name":"%s","session_id":"talk","prompt_id":"%s","cwd":"/work","prompt":"질문 %s","last_assistant_message":"배포 %s"}' "$1" "$3" "$3" "$3" | "$dir/exgo-hook" hook "$dir"; }
+send() { printf '{"hook_event_name":"%s","session_id":"talk","prompt_id":"%s","cwd":"/work","prompt":"질문 %s","last_assistant_message":"배포 %s"}' "$1" "$3" "$3" "$3" | "$dir/ttyl-hook" hook "$dir"; }
 send UserPromptSubmit $3 $3
 [ "$4" = wait ] && read line
 [ "$4" = stop ] || send Stop $3 $3
@@ -723,7 +723,7 @@ func startSearch(t *testing.T) (a *app, ids []int64) {
 			t.Fatal(err)
 		}
 	}
-	for i, directory := range []string{"/work/exGo", "/work/shop"} {
+	for i, directory := range []string{"/work/ttyl", "/work/shop"} {
 		s := &history.Session{Directory: directory, StartedAt: at(int64(10 * i)), EndedAt: at(100)}
 		check(a.history.SaveSession(s))
 		ids = append(ids, s.ID)
@@ -773,7 +773,7 @@ func TestSearchViews(t *testing.T) {
 	press("\t")
 	list("대화만", "[needle]")
 	press("\t")
-	list("세션별", "[shop] exGo")
+	list("세션별", "[shop] ttyl")
 	press(down + " " + enter)
 	list("세션에 들어갔을 때", "[first] needle last")
 	press("\t \t")
@@ -781,7 +781,7 @@ func TestSearchViews(t *testing.T) {
 	press("\t")
 	list("세션 안에서는 세션 목록을 건너뛴다", "[first] needle last")
 	press(esc)
-	list("세션에서 나왔을 때", "shop [exGo]")
+	list("세션에서 나왔을 때", "shop [ttyl]")
 	press("\t n e e")
 	list("찾는 말을 입력했을 때", "[needle]")
 	press(save)
@@ -797,9 +797,9 @@ func TestSearchViews(t *testing.T) {
 		t.Error("세션이 없는 옛 기록이면, 들어가지 않고 이유를 알려 줘야 한다")
 	}
 	press("\t \t \t \x04 x")
-	list("세션을 지우지 않았을 때", "[shop] exGo")
+	list("세션을 지우지 않았을 때", "[shop] ttyl")
 	press("\x04 " + enter)
-	list("세션을 지웠을 때", "[exGo]")
+	list("세션을 지웠을 때", "[ttyl]")
 	if size, err := a.history.SessionSize(ids[1]); err != nil || size != 0 {
 		t.Errorf("지운 세션에 기록이 %d개 남았다(오류 %v)", size, err)
 	}

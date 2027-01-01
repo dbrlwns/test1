@@ -4,8 +4,8 @@ import (
 	"strings"
 	"testing"
 
-	"exgo/internal/history"
-	"exgo/internal/message"
+	"ttyl/internal/history"
+	"ttyl/internal/message"
 )
 
 // 새 탭은 옮겨 간 폴더에서 열리고, 명령이 실행 중인 칸은 물어본 다음 닫아야 한다.

@@ -23,7 +23,7 @@ func TestContainsLikeSQLite(t *testing.T) {
 	for range 5000 {
 		body, word := text(12), text(3)
 		var want, got bool
-		if err := h.db.QueryRow(`SELECT ?1 LIKE ?2 ESCAPE '\', exgo_contains(?1, ?3)`, body, "%"+escape.Replace(word)+"%", word).Scan(&want, &got); err != nil {
+		if err := h.db.QueryRow(`SELECT ?1 LIKE ?2 ESCAPE '\', ttyl_contains(?1, ?3)`, body, "%"+escape.Replace(word)+"%", word).Scan(&want, &got); err != nil {
 			t.Fatal(err)
 		}
 		if got != want {

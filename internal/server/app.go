@@ -16,10 +16,10 @@ import (
 
 	"github.com/charmbracelet/x/ansi"
 
-	"exgo/internal/claude"
-	"exgo/internal/history"
-	"exgo/internal/message"
-	"exgo/internal/pane"
+	"ttyl/internal/claude"
+	"ttyl/internal/history"
+	"ttyl/internal/message"
+	"ttyl/internal/pane"
 )
 
 const (
@@ -39,7 +39,7 @@ const (
 	// fullScreenGuide는 화면 전체를 쓰는 프로그램(Claude, vim)의 칸에서 나온다. 지나간 글은 그 프로그램만 갖고 있다.
 	fullScreenGuide = "지난 글은 Esc 누르고 fn+↑ · ↑↓ 줄 · Space 여러 줄 고르기 · Enter 복사"
 	// secretGuide는 시크릿 모드를 켜면 나온다. 다른 프로그램이 따로 남기는 기록까지 막아 준다고 오해하면 안 된다.
-	secretGuide = "시크릿: exGo에는 저장하지 않아요. Claude와 셸이 따로 남기는 기록은 그대로예요."
+	secretGuide = "시크릿: ttyl에는 저장하지 않아요. Claude와 셸이 따로 남기는 기록은 그대로예요."
 	// greeting은 Claude 대화를 처음 기록하게 됐을 때 한 번 나온다.
 	greeting = "명령과 Claude 대화를 이 컴퓨터에만 저장해요. 보려면 Ctrl+B 떼고 /"
 	// unavailableGreeting은 기록 파일을 열지 못한 채 켜졌을 때 나온다.

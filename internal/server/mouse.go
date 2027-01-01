@@ -6,7 +6,7 @@ import (
 	"strconv"
 	"time"
 
-	"exgo/internal/pane"
+	"ttyl/internal/pane"
 )
 
 const (

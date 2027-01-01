@@ -1,4 +1,4 @@
-module exgo
+module ttyl
 
 go 1.27.5
 

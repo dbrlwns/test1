@@ -7,9 +7,9 @@ import (
 	"testing"
 	"time"
 
-	"exgo/internal/history"
-	"exgo/internal/message"
-	"exgo/internal/pane"
+	"ttyl/internal/history"
+	"ttyl/internal/message"
+	"ttyl/internal/pane"
 )
 
 // text는 칸의 화면에 보이는 글자다.

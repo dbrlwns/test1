@@ -66,7 +66,7 @@ func upgrade(db *sql.DB, dir string) (from int, err error) {
 	case from == version:
 		return from, nil
 	case from > version:
-		return from, errors.New("더 새로운 exGo가 만든 기록이에요. exGo를 새 버전으로 바꿔 주세요")
+		return from, errors.New("더 새로운 ttyl이 만든 기록이에요. ttyl을 새 버전으로 바꿔 주세요")
 	}
 
 	var steps []string

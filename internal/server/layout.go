@@ -9,7 +9,7 @@ import (
 	"path/filepath"
 	"time"
 
-	"exgo/internal/pane"
+	"ttyl/internal/pane"
 )
 
 // layoutDelay는 무언가 바뀐 뒤 배치를 적어 두기까지 기다리는 시간이다. 컴퓨터를 끌 때는 칸 안의 Claude가

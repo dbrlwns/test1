@@ -10,8 +10,8 @@ import (
 	"charm.land/cvt"
 	"github.com/charmbracelet/x/ansi"
 
-	"exgo/internal/message"
-	"exgo/internal/pane"
+	"ttyl/internal/message"
+	"ttyl/internal/pane"
 )
 
 // window는 서버가 보낸 그림을 진짜 터미널처럼 보여 준다.

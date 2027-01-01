@@ -8,7 +8,7 @@ import (
 	"testing"
 	"time"
 
-	"exgo/internal/history"
+	"ttyl/internal/history"
 )
 
 // PowerShell이 옮겨 간 폴더와 실행 중인 명령을 알려 줘야 한다. 출력은 기록하지 않는다.
@@ -71,7 +71,7 @@ func TestPowerShellHooks(t *testing.T) {
 	p.Write([]byte("\x03"))
 	wait("Ctrl+C로 멈춰야 한다", idle(other))
 	p.Write([]byte("\r"))
-	p.Write([]byte("[string]$env:EXGO_SECRET + 'none'; [Console]::Write([char]27 + ']7717;fake;start;YQ==;YQ==' + [char]7)\r"))
+	p.Write([]byte("[string]$env:TTYL_SECRET + 'none'; [Console]::Write([char]27 + ']7717;fake;start;YQ==;YQ==' + [char]7)\r"))
 	wait("비밀값은 지워지고, 흉내 낸 표시는 무시해야 한다", func() bool { return strings.Contains(p.Screen.String(), "\nnone") && idle(other)() })
 	p.Write([]byte(" echo secret; Start-Sleep 1\r")) // 빈칸으로 시작했다
 	wait("기록하지 않아도 실행 중인 것은 알아야 한다", func() bool { return p.Running() })

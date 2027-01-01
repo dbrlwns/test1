@@ -16,8 +16,8 @@ import (
 	uv "github.com/charmbracelet/ultraviolet"
 	"github.com/charmbracelet/x/ansi"
 
-	"exgo/internal/history"
-	"exgo/internal/message"
+	"ttyl/internal/history"
+	"ttyl/internal/message"
 )
 
 // Pane은 화면의 한 칸이다. 셸이 연결된 가짜 터미널과, 셸의 출력을 해석해 둔 화면 표를 갖는다.
@@ -67,7 +67,7 @@ func New(width, height int, directory string, hooks Hooks) (*Pane, error) {
 	}
 	screen := cvt.NewEmulator(width, height)
 	// 셸의 대화 상대는 진짜 터미널이 아니라 화면 표다. 그래서 화면 표가 이해하는 종류를 알려 준다.
-	shell.Env = append(os.Environ(), "TERM=xterm-256color", "TERM_PROGRAM=exgo", message.InsideKey+"=1")
+	shell.Env = append(os.Environ(), "TERM=xterm-256color", "TERM_PROGRAM=ttyl", message.InsideKey+"=1")
 	key := rand.Text()
 	var record *recorder
 	if filepath.Base(shell.Path) == "zsh" && hooks.Zsh != "" {
@@ -78,7 +78,7 @@ func New(width, height int, directory string, hooks Hooks) (*Pane, error) {
 	if name := strings.ToLower(filepath.Base(shell.Path)); name == "pwsh.exe" || name == "powershell.exe" {
 		record = newRecorder(screen, true)
 		shell.Args = append(shell.Args, "-NoExit", "-Command", powershellHooks)
-		shell.Env = append(shell.Env, "EXGO_SECRET="+record.secret, "EXGO_CLAUDE="+hooks.Claude, "EXGO_HOOK="+hooks.Hook, message.PaneKey+"="+key)
+		shell.Env = append(shell.Env, "TTYL_SECRET="+record.secret, "TTYL_CLAUDE="+hooks.Claude, "TTYL_HOOK="+hooks.Hook, message.PaneKey+"="+key)
 	}
 	terminal, err := startTerminal(shell, width, height)
 	if err != nil {

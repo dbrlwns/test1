@@ -114,7 +114,7 @@ func TestDrag(t *testing.T) {
 	p := &Pane{Screen: cvt.NewEmulator(20, 5)}
 	p.Update([]byte("go build ./cmd (ok)\r\n" + // 첫 줄
 		"한글 파일.txt  끝\r\n" + // 둘째 줄
-		"see https://exgo.dev/docs/start-here now")) // 셋째 줄과 넷째 줄로 나뉜다
+		"see https://ttyl.dev/docs/start-here now")) // 셋째 줄과 넷째 줄로 나뉜다
 	p.StartScroll()
 	s := p.Scroll
 	if got := shown(t, s); strings.Contains(got, "[") {
@@ -131,13 +131,13 @@ func TestDrag(t *testing.T) {
 		{"한글의 뒤쪽 반에서 시작해 앞쪽 반에서 끝내기", Letters, 1, 1, 5, 1, "한글 파"},
 		{"두 줄", Letters, 9, 0, 3, 1, "./cmd (ok)\n한글"},
 		{"줄 끝의 빈자리", Letters, 15, 1, 19, 1, "끝"},
-		{"나뉜 줄", Letters, 4, 2, 2, 3, "https://exgo.dev/do"},
+		{"나뉜 줄", Letters, 4, 2, 2, 3, "https://ttyl.dev/do"},
 		{"두 번 누르면 낱말", Words, 10, 0, 10, 0, "./cmd"},
 		{"괄호는 낱말이 아니다", Words, 16, 0, 16, 0, "ok"},
-		{"나뉜 주소의 앞쪽", Words, 10, 2, 10, 2, "https://exgo.dev/docs/start-here"},
-		{"나뉜 주소의 뒤쪽", Words, 2, 3, 2, 3, "https://exgo.dev/docs/start-here"},
+		{"나뉜 주소의 앞쪽", Words, 10, 2, 10, 2, "https://ttyl.dev/docs/start-here"},
+		{"나뉜 주소의 뒤쪽", Words, 2, 3, 2, 3, "https://ttyl.dev/docs/start-here"},
 		{"두 번 누르고 끌기", Words, 4, 0, 10, 0, "build ./cmd"},
-		{"세 번 누르면 나뉜 줄까지 통째로", Lines, 5, 3, 5, 3, "see https://exgo.dev/docs/start-here now"},
+		{"세 번 누르면 나뉜 줄까지 통째로", Lines, 5, 3, 5, 3, "see https://ttyl.dev/docs/start-here now"},
 		{"빈 곳", Letters, 3, 4, 9, 4, ""},
 	} {
 		s.Drag(c.x, c.y, c.unit)

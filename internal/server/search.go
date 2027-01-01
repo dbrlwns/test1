@@ -11,7 +11,7 @@ import (
 
 	"github.com/charmbracelet/x/ansi"
 
-	"exgo/internal/history"
+	"ttyl/internal/history"
 )
 
 // view는 목록에 무엇을 보여 줄지다. Tab을 누르면 다음 것으로 바뀐다.
@@ -29,7 +29,7 @@ func (v view) String() string { return [...]string{"전체", "명령만", "대�
 
 // brokenGuide는 기록 파일에 문제가 있을 때 사용자가 할 수 있는 일이다.
 const brokenGuide = "파일이 망가졌다면, 기록 폴더에서 이름이 history.db로 시작하는 파일을 모두 다른 곳으로 옮긴 다음 " +
-	"칸을 모두 닫고 exGo를 다시 켜세요. 새 기록 파일로 시작해요. 지금 있는 파일은 exGo가 지우거나 고치지 않아요."
+	"칸을 모두 닫고 ttyl을 다시 켜세요. 새 기록 파일로 시작해요. 지금 있는 파일은 ttyl이 지우거나 고치지 않아요."
 
 // search는 Ctrl+B / 로 여는 기록 검색 화면이다. 목록을 보여 주다가, 하나를 고르면 그 출력이나 대화를 보여 준다.
 type search struct {

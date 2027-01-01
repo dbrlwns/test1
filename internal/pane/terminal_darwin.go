@@ -14,7 +14,7 @@ import (
 
 	"github.com/creack/pty"
 
-	"exgo/internal/message"
+	"ttyl/internal/message"
 )
 
 // terminal은 셸과, 셸이 연결된 가짜 터미널(PTY)이다. 윈도우에서 같은 일을 하는 것은 terminal_windows.go에 있다.

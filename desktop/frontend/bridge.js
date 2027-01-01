@@ -10,5 +10,5 @@ export function send(what, details = {}) {
 
 // listen은 Go 쪽이 보내는 소식을 받을 함수들을 정한다. 이름은 bridge.go의 tell에서 쓰는 것과 같다.
 export function listen(handlers) {
-  window.exgo = { receive: (kind, content) => handlers[kind](content) };
+  window.ttyl = { receive: (kind, content) => handlers[kind](content) };
 }

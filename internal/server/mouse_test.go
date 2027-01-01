@@ -9,7 +9,7 @@ import (
 
 	"github.com/charmbracelet/x/ansi"
 
-	"exgo/internal/pane"
+	"ttyl/internal/pane"
 )
 
 // 단추 값
@@ -153,7 +153,7 @@ func TestMouseGoesToProgram(t *testing.T) {
 	keys.press([]byte(hold(43, 1, 44, 2) + release(10, 2) + push(wheelDown, 43, 1)))
 	received("^[[<0;3;2M^[[<32;4;3M^[[<0;1;3m^[[<65;3;2M")
 	if a.active.focus != 1 || right.Scroll != nil {
-		t.Error("그 칸이 선택되고, exGo는 글자를 고르지 않아야 한다")
+		t.Error("그 칸이 선택되고, ttyl은 글자를 고르지 않아야 한다")
 	}
 
 	// 셸이 무언가 출력하면 watch도 표시를 지우므로, 셸에 쓰지 않고 표시만 본다.

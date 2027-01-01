@@ -35,19 +35,20 @@ powershell -ExecutionPolicy Bypass -File desktop\build.ps1
 ```
 
 ```powershell
-.\desktop\build\exGo.exe
+.\desktop\build\ttyl.exe
 ```
 
 서명이 없어서 "Windows의 PC 보호" 창이 뜰 수 있어요.
 
-맥에서도 만들 수 있어요. 윈도우로 `exGo.exe` 파일만 옮기면 돼요.
+맥에서도 만들 수 있어요. 윈도우로 `ttyl.exe` 파일만 옮기면 돼요.
 
 ```bash
-GOOS=windows GOARCH=amd64 go build -tags production -trimpath -ldflags "-s -w -H windowsgui" -o desktop/build/exGo.exe ./desktop
+GOOS=windows GOARCH=amd64 go build -tags production -trimpath -ldflags "-s -w -H windowsgui" -o desktop/build/ttyl.exe ./desktop
 ```
 
 ## 3. 확인할 것
 
+- [ ] exGo를 쓰던 컴퓨터에서 `ttyl.exe`를 켜면 전의 기록과 글꼴 설정이 그대로 있다
 - [ ] 명령을 실행하면 출력이 나오고, `exit`를 입력하면 칸이 닫힌다
 - [ ] 창 크기를 바꾸거나 구분선을 끌어도 글자가 겹치거나 사라지지 않는다
 - [ ] 단축키 안내(Ctrl+Shift+/)에 적힌 단축키가 모두 된다
@@ -61,14 +62,14 @@ GOOS=windows GOARCH=amd64 go build -tags production -trimpath -ldflags "-s -w -H
 창이 아예 뜨지 않으면 이유도 보이지 않아요. 콘솔이 딸린 것을 만들어 켜면 오류가 나와요.
 
 ```powershell
-go build -tags production -o desktop\build\exGo-debug.exe .\desktop
+go build -tags production -o desktop\build\ttyl-debug.exe .\desktop
 ```
 
 ```powershell
-.\desktop\build\exGo-debug.exe
+.\desktop\build\ttyl-debug.exe
 ```
 
-그 밖에 안 되는 것이 있으면 `%LocalAppData%\exgo\server.log`를 보세요. 창을 닫아도 서버는 옛 코드로 계속 돌아요. 고친 뒤에는 칸을 모두 `exit`로 닫고 다시 켜세요. 그래도 남아 있으면 작업 관리자에서 `exGo.exe`를 끝내세요.
+그 밖에 안 되는 것이 있으면 `%LocalAppData%\ttyl\server.log`를 보세요. 창을 닫아도 서버는 옛 코드로 계속 돌아요. 고친 뒤에는 칸을 모두 `exit`로 닫고 다시 켜세요. 그래도 남아 있으면 작업 관리자에서 `ttyl.exe`를 끝내세요.
 
 ## 아직 안 되는 것
 
@@ -91,7 +92,7 @@ go build -tags production -o desktop\build\exGo-debug.exe .\desktop
 | 창 단추 | 맥이 그려요 | `desktop/frontend/frame.js` |
 | 한글 입력 | `desktop/frontend/hangul.js` | xterm.js가 그대로 처리해요 |
 | 앱 만들기 | `desktop/build.sh` | `desktop/build.ps1` |
-| 기록 폴더 | `~/Library/Application Support/exgo` | `%LocalAppData%\exgo` |
+| 기록 폴더 | `~/Library/Application Support/ttyl` | `%LocalAppData%\ttyl` |
 
 이름이 `_darwin.go`로 끝나면 맥에서만, `_windows.go`로 끝나면 윈도우에서만 빌드돼요. Go가 파일 이름을 보고 골라요.
 

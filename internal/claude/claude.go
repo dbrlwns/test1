@@ -2,7 +2,7 @@
 //
 // Claude Code에는 정해진 순간에 다른 프로그램을 불러 주는 훅이 있다. 서버가 Install로 훅 설정을 만들어 두면,
 // hooks.zsh가 claude를 그 설정과 함께 실행한다. Claude Code는 질문을 받았을 때, 답변이 끝났을 때, 허락을
-// 기다릴 때, 오류로 멈췄을 때, 사용자가 중단했을 때, 지난 대화를 이어서 켰을 때, 꺼질 때 "exgo-hook hook <기록 폴더>"를 부르고,
+// 기다릴 때, 오류로 멈췄을 때, 사용자가 중단했을 때, 지난 대화를 이어서 켰을 때, 꺼질 때 "ttyl-hook hook <기록 폴더>"를 부르고,
 // 그러면 Hook이 서버에 그 내용을 보낸다. 윈도우에서는 hooks.zsh 대신 hooks.ps1이 같은 일을 한다.
 package claude
 
@@ -19,7 +19,7 @@ import (
 	"strings"
 	"time"
 
-	"exgo/internal/message"
+	"ttyl/internal/message"
 )
 
 // 훅이 끝날 때까지 Claude가 기다리므로, 서버가 답하지 않으면 이만큼만 기다리고 포기한다.
@@ -40,6 +40,7 @@ func Install(dir string) (settings string, err error) {
 	}
 	defer source.Close()
 	hook := HookPath(dir)
+	os.Remove(strings.Replace(hook, "ttyl-hook", "exgo-hook", 1)) // 이름이 exGo였을 때 놓은 것
 	if err := replace(hook, 0o700, source); err != nil {
 		return "", err
 	}
@@ -76,9 +77,9 @@ func Install(dir string) (settings string, err error) {
 // HookPath는 Install이 dir에 놓는, 훅이 부를 프로그램의 자리다.
 func HookPath(dir string) string {
 	if runtime.GOOS == "windows" {
-		return filepath.Join(dir, "exgo-hook.exe") // 이름이 .exe로 끝나야 실행된다
+		return filepath.Join(dir, "ttyl-hook.exe") // 이름이 .exe로 끝나야 실행된다
 	}
-	return filepath.Join(dir, "exgo-hook")
+	return filepath.Join(dir, "ttyl-hook")
 }
 
 // replace는 파일을 따로 다 쓴 다음 한 번에 바꿔 놓는다. 다른 프로그램이 쓰다 만 파일을 읽지 않게 한다.
