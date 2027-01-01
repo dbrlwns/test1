@@ -50,6 +50,7 @@ GOOS=windows GOARCH=amd64 go build -tags production -trimpath -ldflags "-s -w -H
 
 - [ ] exGo를 쓰던 컴퓨터에서 `ttyl.exe`를 켜면 전의 기록과 글꼴 설정이 그대로 있다
 - [ ] 설정(Ctrl+,)의 글꼴 목록에 Consolas와 직접 설치한 글꼴이 나오고, 고르면 바뀐다
+- [ ] 탐색기에서 파일을 칸에 끌어다 놓으면 경로가 들어간다. 빈칸이 든 이름도 되고, Claude에 놓은 이미지는 `[Image #1]`이 된다
 - [ ] 명령을 실행하면 출력이 나오고, `exit`를 입력하면 칸이 닫힌다
 - [ ] 창 크기를 바꾸거나 구분선을 끌어도 글자가 겹치거나 사라지지 않는다
 - [ ] 단축키 안내(Ctrl+Shift+/)에 적힌 단축키가 모두 된다

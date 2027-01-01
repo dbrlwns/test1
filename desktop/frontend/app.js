@@ -24,6 +24,15 @@ listen({
   },
   command: run,
   fonts: settings.list,
+  drop({ pane: key, paths }) {
+    const pane = panes.get(key);
+    if (!pane) return;
+    if (focused() !== pane) send("focus", { pane: key });
+    const skipped = pane.drop(paths);
+    if (!skipped) return;
+    $("notice").textContent = `이름에 줄바꿈 같은 글자가 든 파일 ${skipped}개는 넣지 않았어요.`;
+    $("notice").hidden = false;
+  },
   show(pane) { send("focus", { pane }); },
   goodbye(reason) {
     $("reason").textContent = reason;

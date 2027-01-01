@@ -156,6 +156,16 @@ func (b *bridge) tell(kind string, content any) {
 	b.window.ExecJS(fmt.Sprintf("window.ttyl.receive(%q, %s)", kind, text))
 }
 
+// drop은 칸에 끌어다 놓은 파일을 화면에 알린다. 경로를 셸에 맞게 적는 일은 frontend/drop.js가 한다.
+func (b *bridge) drop(c *application.WindowEventContext) {
+	target := c.DropTargetDetails()
+	if target == nil || len(c.DroppedFiles()) == 0 {
+		return
+	}
+	b.window.Focus() // 끌어 온 앱이 앞에 있다. 이어서 바로 입력할 수 있게 한다
+	b.tell("drop", map[string]any{"pane": target.Attributes["data-file-drop-target"], "paths": c.DroppedFiles()})
+}
+
 // notify는 앱을 보고 있지 않을 때 Claude의 소식을 컴퓨터의 알림으로 보여 준다.
 func (b *bridge) notify(news []message.News) {
 	if b.notifier == nil || b.window.IsFocused() {

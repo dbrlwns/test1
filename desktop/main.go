@@ -15,6 +15,7 @@ import (
 	"strings"
 
 	"github.com/wailsapp/wails/v3/pkg/application"
+	"github.com/wailsapp/wails/v3/pkg/events"
 	"github.com/wailsapp/wails/v3/pkg/services/notifications"
 
 	"ttyl/internal/claude"
@@ -86,8 +87,10 @@ func run() error {
 		BackgroundColour: application.NewRGB(24, 25, 28),
 		Frameless:        runtime.GOOS == "windows", // 제목 줄을 없애고 탭 줄과 합친다. 창 단추는 frontend/frame.js가 만든다
 		// HiddenInset은 쓰지 않는다. 맥의 도구 막대가 위쪽 클릭을 가져가서 탭을 누를 수 없다.
-		Mac: application.MacWindow{TitleBar: application.MacTitleBarHidden},
+		Mac:            application.MacWindow{TitleBar: application.MacTitleBarHidden},
+		EnableFileDrop: true,
 	})
+	b.window.OnWindowEvent(events.Common.WindowFilesDropped, func(e *application.WindowEvent) { b.drop(e.Context()) })
 	return b.app.Run()
 }
 

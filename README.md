@@ -50,12 +50,14 @@ exGo/
 │   ├── fonts_windows.go     윈도우에 설치된 글꼴의 이름을 알아내요
 │   ├── taskbar_windows.go   창을 최대화해도 숨은 작업 표시줄이 올라오게 해요
 │   ├── fonts_test.go        글꼴 목록의 테스트
+│   ├── drop.test.mjs        drop.js의 테스트
 │   ├── hangul.test.mjs      hangul.js의 테스트
 │   ├── guide.test.mjs       단축키 안내와 윈도우 단축키에 빠진 것이 없는지 보는 테스트
 │   └── frontend/            창 안의 화면
 │       ├── app.js           탭과 칸을 서버가 알려 준 대로 놓아요
 │       ├── terminal.js      칸 하나. 글자는 xterm.js가 그려요
 │       ├── hangul.js        한글이 낱자로 흩어지지 않게 해요
+│       ├── drop.js          끌어다 놓은 파일의 경로를 셸에 맞게 적어요
 │       ├── keys.js          윈도우의 단축키
 │       ├── frame.js         윈도우의 창 단추(최소화, 최대화, 닫기)
 │       ├── history.js       기록 찾기 화면

@@ -5,6 +5,7 @@ import { Unicode11Addon } from "./xterm/addon-unicode11.mjs";
 import { WebLinksAddon } from "./xterm/addon-web-links.mjs";
 import { WebglAddon } from "./xterm/addon-webgl.mjs";
 import { send } from "./bridge.js";
+import { written } from "./drop.js";
 import { Hangul } from "./hangul.js";
 import { pressed, windows } from "./keys.js";
 import { look } from "./look.js";
@@ -53,6 +54,7 @@ export class Pane {
     this.key = key;
     this.element = document.createElement("div");
     this.element.className = "pane";
+    this.element.dataset.fileDropTarget = key; // 파일을 끌어다 놓을 수 있는 곳이다. Wails가 놓은 칸을 이것으로 알려 준다
     this.badges = document.createElement("div");
     this.badges.className = "badges";
     this.screen = document.createElement("div");
@@ -182,6 +184,14 @@ export class Pane {
     screen.addEventListener("mousemove", (event) => {
       if (this.picked && !event.buttons && terminal.hasSelection()) event.stopImmediatePropagation();
     }, true);
+  }
+
+  // drop은 끌어다 놓은 파일의 경로를 붙여 넣는다. 넣지 못한 파일의 수를 돌려준다.
+  drop(paths) {
+    const { text, skipped } = written(paths, windows);
+    if (text) this.terminal.paste(text);
+    this.terminal.focus();
+    return skipped;
   }
 
   type(text) {
